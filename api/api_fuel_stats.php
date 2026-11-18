@@ -1,0 +1,88 @@
+<?php
+/*
+-------------------------------------------------------------
+ Script : api_fuel_stats.php
+ Emplacement : api/
+
+ Description :
+ API REST en lecture seule retournant les statistiques de consommation
+ carburant calculées depuis CARNET_DE_VOL_GENERAL, par fleet_type :
+ consommation moyenne en L/NM et en L/h (réserve 30 min = 0,5 x conso horaire).
+
+ Paramètres : aucun (GET)
+
+ Réponse JSON :
+ {
+   "generated_at": "...", "units": {"fuel":"L","distance":"NM"}, "prix_litre": 0.88,
+   "fleet_types": [ {"id","label","type","nb_appareils","nb_vols","total_nm",
+                     "total_fuel_l","total_hours","conso_l_per_nm","conso_l_per_h"}, ... ],
+   "global": { ...mêmes champs... }
+ }
+ - conso_l_per_nm / conso_l_per_h sont null si aucune donnée pour le fleet_type.
+
+ Fonctionnement :
+ 1. Liste les FLEET_TYPE avec le nombre d'appareils actifs de la FLOTTE.
+ 2. Récupère les vols non annulés (fuel_depart > fuel_arrivee) avec la distance
+    orthodromique (haversine, NM) entre aéroports de départ/arrivée et la durée.
+ 3. Agrège par fleet_type avec trim IQR des outliers (voir fonctions_fuel_stats.php).
+
+ Utilisation :
+ - Planificateur carburant desktop (repo skywings-fuel-planner) et futur plugin SimAddon.
+
+ Auteur :
+ - Équipe de développement SimWeb
+-------------------------------------------------------------
+*/
+require_once __DIR__ . '/../includes/db_connect.php';
+require_once __DIR__ . '/../includes/fonctions_fuel_stats.php';
+header('Content-Type: application/json; charset=utf-8');
+
+try {
+    // 1. Fleet types + nombre d'appareils actifs
+    $fleetTypes = $pdo->query("
+        SELECT ft.id,
+               ft.fleet_type AS label,
+               ft.type,
+               (SELECT COUNT(*) FROM FLOTTE f WHERE f.fleet_type = ft.id AND f.Actif = 1) AS nb_appareils
+        FROM FLEET_TYPE ft
+        ORDER BY ft.fleet_type
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // 2. Vols non annulés avec conso (L), distance haversine (NM) et durée (s)
+    $rows = $pdo->query("
+        SELECT fl.fleet_type AS fleet_type_id,
+               (c.fuel_depart - c.fuel_arrivee) AS fuel_l,
+               CASE
+                 WHEN a1.latitude_deg IS NULL OR a2.latitude_deg IS NULL THEN NULL
+                 ELSE 3440.065 * 2 * ASIN(SQRT(LEAST(1.0,
+                      POWER(SIN(RADIANS(a2.latitude_deg - a1.latitude_deg) / 2), 2) +
+                      COS(RADIANS(a1.latitude_deg)) * COS(RADIANS(a2.latitude_deg)) *
+                      POWER(SIN(RADIANS(a2.longitude_deg - a1.longitude_deg) / 2), 2)
+                 )))
+               END AS dist_nm,
+               TIME_TO_SEC(c.temps_vol) AS duree_s
+        FROM CARNET_DE_VOL_GENERAL c
+        JOIN FLOTTE fl ON fl.id = c.appareil_id
+        LEFT JOIN AEROPORTS a1 ON a1.ident = c.depart
+        LEFT JOIN AEROPORTS a2 ON a2.ident = c.destination
+        WHERE c.annule = 0
+          AND c.fuel_depart > c.fuel_arrivee
+          AND c.fuel_depart > 0
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // 3. Prix du litre (affichage d'un coût estimé côté client)
+    $prixLitre = null;
+    try {
+        $st = $pdo->prepare("SELECT valeur FROM VARIABLES_CONFIG WHERE nom = 'prix_litre_essence'");
+        $st->execute();
+        $v = $st->fetchColumn();
+        if ($v !== false) $prixLitre = round(floatval($v), 4);
+    } catch (PDOException $e) {
+        $prixLitre = null; // non bloquant
+    }
+
+    echo json_encode(fuel_stats_build_response($fleetTypes, $rows, $prixLitre), JSON_UNESCAPED_UNICODE);
+} catch (PDOException $e) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Erreur lors du calcul des statistiques carburant : ' . $e->getMessage()]);
+}
