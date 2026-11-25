@@ -1,4 +1,10 @@
 RewriteEngine On
+
+# Blocage des fichiers sensibles (avant la redirection HTTPS)
+RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+RewriteRule \.(ini|log|bak|bkp|sql|env|sh)$ - [F,NC,L]
+RewriteRule ^(backups|install|scripts/logs|scripts/uploads|docker-test)(/|$) - [F,NC,L]
+
 RewriteCond %{ENV:HTTPS} !on
 RewriteRule (.*) https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
