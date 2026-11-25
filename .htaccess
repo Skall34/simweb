@@ -4,6 +4,8 @@ RewriteEngine On
 RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
 RewriteRule \.(ini|log|bak|bkp|sql|env|sh)$ - [F,NC,L]
 RewriteRule ^(backups|install|scripts/logs|scripts/uploads|docker-test)(/|$) - [F,NC,L]
+# Scripts : crons lancés par fichier, seul l'envoi de photo (pages/fleet.php) passe par URL
+RewriteRule ^scripts/(?!admin_fleet_image\.php$) - [F,NC,L]
 
 RewriteCond %{ENV:HTTPS} !on
 RewriteRule (.*) https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
