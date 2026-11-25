@@ -463,7 +463,7 @@ foreach ($grade_colors as $grade_id => $color) {
                 </thead>
                 <tbody>
                     <?php foreach ($pilotes_data as $p): ?>
-                        <tr data-grade="<?= $p['grade_id'] ?>" data-callsign="<?= strtolower($p['callsign']) ?>" data-nom="<?= strtolower($p['prenom'] . ' ' . $p['nom']) ?>">
+                        <tr data-grade="<?= $p['grade_id'] ?>" data-callsign="<?= htmlspecialchars(strtolower($p['callsign'])) ?>" data-nom="<?= htmlspecialchars(strtolower($p['prenom'] . ' ' . $p['nom'])) ?>">
                             <td><strong><?= htmlspecialchars($p['callsign']) ?></strong></td>
                             <td><?= htmlspecialchars($p['prenom'] . ' ' . $p['nom']) ?></td>
                             <td>

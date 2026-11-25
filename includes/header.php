@@ -37,7 +37,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/../lang.php';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $_SESSION['lang'] ?? 'fr' ?>">
+<html lang="<?= htmlspecialchars($_SESSION['lang'] ?? 'fr') ?>">
 <head>
     <meta charset="UTF-8">
     <title><?= t('site_title'); ?></title>
