@@ -955,7 +955,16 @@ return [
     'fleet_modal_title' => 'Aircraft details',
     'fleet_modal_image' => 'Aircraft image',
     'fleet_modal_actions' => 'Actions',
-    'fleet_modal_upload' => 'Upload image (Max 250KB)',
+    'fleet_modal_upload' => 'Upload image (automatically reduced)',
+    'fleet_img_ok' => 'Image saved.',
+    'fleet_img_trop_gros' => 'File too large for the server (limit: {max}). Please reduce it before uploading.',
+    'fleet_img_format' => 'Unrecognised format. Accepted formats: JPG, PNG, GIF, WEBP.',
+    'fleet_img_dimensions' => 'Image too large in pixels (40 million maximum).',
+    'fleet_img_gd' => 'The server cannot reduce images: please upload a JPG under 250 KB.',
+    'fleet_img_trop_lourd' => 'Unable to reduce this image under 250 KB.',
+    'fleet_img_ecriture' => 'Error while saving the image on the server.',
+    'fleet_img_envoi' => 'The upload failed. Please try again.',
+    'fleet_img_invalide' => 'Invalid request: no aircraft or no file.',
 
     // --- Pages: Fleet Type ---
     'fleet_type_title' => 'Fleet Types',

@@ -74,6 +74,17 @@ include __DIR__ . '/../includes/menu_logged.php';
 <main>
     <h2><?= t('fleet_title') ?> : <?= str_replace('{count}', $count, t('fleet_count')) ?></h2>
 
+    <?php
+    // Résultat de l'envoi d'une photo d'avion (scripts/admin_fleet_image.php)
+    $imgCode = (string)($_GET['img'] ?? '');
+    $imgCodes = ['ok', 'trop_gros', 'format', 'dimensions', 'gd', 'trop_lourd', 'ecriture', 'envoi', 'invalide'];
+    if (in_array($imgCode, $imgCodes, true)):
+    ?>
+    <div class="<?= $imgCode === 'ok' ? 'message-success' : 'message-error' ?>">
+        <?= htmlspecialchars(t('fleet_img_' . $imgCode, ['max' => (string)ini_get('upload_max_filesize')])) ?>
+    </div>
+    <?php endif; ?>
+
     <?php if (!empty($immatsControle)): ?>
     <div class="controle-bandeau" title="<?= htmlspecialchars(t('fleet_controle_bandeau_tooltip')) ?>">
         <strong><?= t('fleet_controle_bandeau_titre') ?></strong>
@@ -291,7 +302,9 @@ include __DIR__ . '/../includes/menu_logged.php';
                     html += financeRows;
                 }
                 //s'il y a un fichier image associé, on l'affiche
-                const imagePath = '/assets/images/fleet/' + details[<?= json_encode(t('fleet_detail_immat')) ?>] + '.jpg';
+                // après un envoi, on évite que le navigateur affiche l'ancienne photo gardée en cache
+                const imageCache = new URLSearchParams(window.location.search).get('img') === 'ok' ? '?v=' + Date.now() : '';
+                const imagePath = '/assets/images/fleet/' + details[<?= json_encode(t('fleet_detail_immat')) ?>] + '.jpg' + imageCache;
 
                 //verifie avec une requête AJAX si l'image existe                             
                 html += '<tr><td colspan="2"><hr class="divider"></td></tr>';
@@ -305,7 +318,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                     html += '<p style="font-weight:bold;color:#1abc9c;font-size:1.08em;padding-bottom:6px;">' + <?= json_encode(t('fleet_modal_actions')) ?> + '</p>';
                     html += '<form id="uploadForm" enctype="multipart/form-data" method="post" action="/scripts/admin_fleet_image.php">';
                     html += '<input type="hidden" name="immat" value="' + details[<?= json_encode(t('fleet_detail_immat')) ?>] + '">';
-                    html += '<input type="file" name="image" accept=".jpg" required class="mb-8">';
+                    html += '<input type="file" name="image" accept=".jpg,.jpeg,.png,.gif,.webp" required class="mb-8">';
                     html += '<button class="btn mt-8" type="submit">' + <?= json_encode(t('fleet_modal_upload')) ?> + '</button>';
                     html += '</form>';
                 }
