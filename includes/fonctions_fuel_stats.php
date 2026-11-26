@@ -7,10 +7,10 @@
  Description :
  Fonctions pures de calcul des statistiques de consommation carburant
  à partir des vols du CARNET_DE_VOL_GENERAL (consommation moyenne
- en L/NM et L/h par fleet_type), utilisées par api/api_fuel_stats.php.
+ en kg/NM et kg/h par fleet_type), utilisées par api/api_fuel_stats.php.
 
  Unités :
- - fuel_depart / fuel_arrivee : litres (voir includes/calcul_cout.php)
+ - fuel_depart / fuel_arrivee : kg (envoyés par SimAddon ; JF, 26/11/2026)
  - distance : miles nautiques (haversine, même rayon que ComputeFlightDistance)
  - durées : secondes (TIME_TO_SEC(temps_vol))
 
@@ -47,16 +47,16 @@ if (!function_exists('fuel_stats_quartiles')) {
     /**
      * Agrège des lignes de vols en statistiques de consommation par fleet_type.
      * Écarte les vols sans conso ou sans distance, puis applique un trim IQR
-     * (Q1 - 1,5*IQR .. Q3 + 1,5*IQR) sur le ratio L/NM de chaque vol.
+     * (Q1 - 1,5*IQR .. Q3 + 1,5*IQR) sur le ratio kg/NM de chaque vol.
      *
-     * @param array $rows lignes ['fleet_type_id'=>int, 'fuel_l'=>float, 'dist_nm'=>?float, 'duree_s'=>?float]
-     * @return array [fleet_type_id => ['nb_vols','total_fuel_l','total_nm','total_hours','conso_l_per_nm','conso_l_per_h']]
+     * @param array $rows lignes ['fleet_type_id'=>int, 'fuel_kg'=>float, 'dist_nm'=>?float, 'duree_s'=>?float]
+     * @return array [fleet_type_id => ['nb_vols','total_fuel_kg','total_nm','total_hours','conso_kg_per_nm','conso_kg_per_h']]
      */
     function fuel_stats_aggregate_rows(array $rows): array
     {
         $groups = [];
         foreach ($rows as $r) {
-            $fuel  = floatval($r['fuel_l'] ?? 0);
+            $fuel  = floatval($r['fuel_kg'] ?? 0);
             $dist  = isset($r['dist_nm']) && $r['dist_nm'] !== null ? floatval($r['dist_nm']) : 0.0;
             $duree = isset($r['duree_s']) && $r['duree_s'] !== null ? floatval($r['duree_s']) : 0.0;
             if ($fuel <= 0 || $dist <= 0) continue;
@@ -86,11 +86,11 @@ if (!function_exists('fuel_stats_quartiles')) {
             }
             $out[$fid] = [
                 'nb_vols'        => count($kept),
-                'total_fuel_l'   => round($totalFuel, 2),
+                'total_fuel_kg'  => round($totalFuel, 2),
                 'total_nm'       => round($totalNm, 1),
                 'total_hours'    => round($totalH, 2),
-                'conso_l_per_nm' => $totalNm > 0 ? round($totalFuel / $totalNm, 4) : null,
-                'conso_l_per_h'  => $totalH > 0  ? round($totalFuel / $totalH, 2)  : null,
+                'conso_kg_per_nm' => $totalNm > 0 ? round($totalFuel / $totalNm, 4) : null,
+                'conso_kg_per_h'  => $totalH > 0  ? round($totalFuel / $totalH, 2)  : null,
             ];
         }
         return $out;
@@ -121,13 +121,13 @@ if (!function_exists('fuel_stats_quartiles')) {
                 'nb_appareils'   => intval($ft['nb_appareils'] ?? 0),
                 'nb_vols'        => $s['nb_vols'] ?? 0,
                 'total_nm'       => $s['total_nm'] ?? 0.0,
-                'total_fuel_l'   => $s['total_fuel_l'] ?? 0.0,
+                'total_fuel_kg'  => $s['total_fuel_kg'] ?? 0.0,
                 'total_hours'    => $s['total_hours'] ?? 0.0,
-                'conso_l_per_nm' => $s['conso_l_per_nm'] ?? null,
-                'conso_l_per_h'  => $s['conso_l_per_h'] ?? null,
+                'conso_kg_per_nm' => $s['conso_kg_per_nm'] ?? null,
+                'conso_kg_per_h'  => $s['conso_kg_per_h'] ?? null,
             ];
             $fleetOut[] = $entry;
-            $totFuel += $entry['total_fuel_l'];
+            $totFuel += $entry['total_fuel_kg'];
             $totNm   += $entry['total_nm'];
             $totH    += $entry['total_hours'];
             $totVols += $entry['nb_vols'];
@@ -135,16 +135,16 @@ if (!function_exists('fuel_stats_quartiles')) {
 
         return [
             'generated_at' => date('c'),
-            'units'        => ['fuel' => 'L', 'distance' => 'NM'],
+            'units'        => ['fuel' => 'kg', 'distance' => 'NM'],
             'prix_litre'   => $prixLitre,
             'fleet_types'  => $fleetOut,
             'global'       => [
                 'nb_vols'        => $totVols,
-                'total_fuel_l'   => round($totFuel, 2),
+                'total_fuel_kg'  => round($totFuel, 2),
                 'total_nm'       => round($totNm, 1),
                 'total_hours'    => round($totH, 2),
-                'conso_l_per_nm' => $totNm > 0 ? round($totFuel / $totNm, 4) : null,
-                'conso_l_per_h'  => $totH > 0  ? round($totFuel / $totH, 2)  : null,
+                'conso_kg_per_nm' => $totNm > 0 ? round($totFuel / $totNm, 4) : null,
+                'conso_kg_per_h'  => $totH > 0  ? round($totFuel / $totH, 2)  : null,
             ],
         ];
     }

@@ -7,18 +7,18 @@
  Description :
  API REST en lecture seule retournant les statistiques de consommation
  carburant calculées depuis CARNET_DE_VOL_GENERAL, par fleet_type :
- consommation moyenne en L/NM et en L/h (réserve 30 min = 0,5 x conso horaire).
+ consommation moyenne en kg/NM et en kg/h (réserve 30 min = 0,5 x conso horaire).
 
  Paramètres : aucun (GET)
 
  Réponse JSON :
  {
-   "generated_at": "...", "units": {"fuel":"L","distance":"NM"}, "prix_litre": 0.88,
+   "generated_at": "...", "units": {"fuel":"kg","distance":"NM"}, "prix_litre": 0.88,
    "fleet_types": [ {"id","label","type","nb_appareils","nb_vols","total_nm",
-                     "total_fuel_l","total_hours","conso_l_per_nm","conso_l_per_h"}, ... ],
+                     "total_fuel_kg","total_hours","conso_kg_per_nm","conso_kg_per_h"}, ... ],
    "global": { ...mêmes champs... }
  }
- - conso_l_per_nm / conso_l_per_h sont null si aucune donnée pour le fleet_type.
+ - conso_kg_per_nm / conso_kg_per_h sont null si aucune donnée pour le fleet_type.
 
  Fonctionnement :
  1. Liste les FLEET_TYPE avec le nombre d'appareils actifs de la FLOTTE.
@@ -48,10 +48,10 @@ try {
         ORDER BY ft.fleet_type
     ")->fetchAll(PDO::FETCH_ASSOC);
 
-    // 2. Vols non annulés avec conso (L), distance haversine (NM) et durée (s)
+    // 2. Vols non annulés avec conso (kg), distance haversine (NM) et durée (s)
     $rows = $pdo->query("
         SELECT fl.fleet_type AS fleet_type_id,
-               (c.fuel_depart - c.fuel_arrivee) AS fuel_l,
+               (c.fuel_depart - c.fuel_arrivee) AS fuel_kg,
                CASE
                  WHEN a1.latitude_deg IS NULL OR a2.latitude_deg IS NULL THEN NULL
                  ELSE 3440.065 * 2 * ASIN(SQRT(LEAST(1.0,
@@ -84,5 +84,6 @@ try {
     echo json_encode(fuel_stats_build_response($fleetTypes, $rows, $prixLitre), JSON_UNESCAPED_UNICODE);
 } catch (PDOException $e) {
     http_response_code(500);
-    echo json_encode(['error' => 'Erreur lors du calcul des statistiques carburant : ' . $e->getMessage()]);
+    error_log('api_fuel_stats : ' . $e->getMessage()); // détail dans le log PHP, pas pour le client public
+    echo json_encode(['error' => 'Erreur lors du calcul des statistiques carburant.']);
 }
