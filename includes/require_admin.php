@@ -6,6 +6,10 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// G-09 : refuse un formulaire (POST) envoyé depuis un autre site
+require_once __DIR__ . '/garde_origine.php';
+garde_origine_verifier();
+
 // Ensure user is logged in (use existing require_login behaviour)
 if (!isset($_SESSION['user']['id']) && !isset($_SESSION['callsign'])) {
     header('Location: /index.php');

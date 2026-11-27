@@ -12,8 +12,9 @@ $errorMessage = '';
 $action = $_POST['action'] ?? ($_GET['action'] ?? '');
 
 // --- LIBÉRER UN AVION (en_vol = 0, reservee = 0) ---
-if ($action === 'liberer' && isset($_GET['id'])) {
-    $avion_id = intval($_GET['id']);
+// G-09 : POST seulement (un simple lien GET suffisait à déclencher l'action)
+if ($action === 'liberer' && isset($_POST['id'])) {
+    $avion_id = intval($_POST['id']);
     try {
         // Récupérer l'immatriculation avant la mise à jour
         $stmtImmat = $pdo->prepare("SELECT immat FROM FLOTTE WHERE id = :id LIMIT 1");
@@ -46,8 +47,8 @@ if ($action === 'liberer' && isset($_GET['id'])) {
 }
 
 // --- MARQUER LE VOL DE CONTRÔLE COMME EFFECTUÉ (déblocage manuel admin) ---
-if ($action === 'controle_ok' && isset($_GET['id'])) {
-    $avion_id = intval($_GET['id']);
+if ($action === 'controle_ok' && isset($_POST['id'])) {
+    $avion_id = intval($_POST['id']);
     $logFile = dirname(__DIR__) . '/scripts/logs/admin_flotte.log';
     try {
         $stmtImmat = $pdo->prepare("SELECT immat FROM FLOTTE WHERE id = :id LIMIT 1");
@@ -374,15 +375,15 @@ include __DIR__ . '/../includes/menu_logged.php';
                                 <td><?= number_format($avion['recettes'] ?? 0, 2, ',', ' ') ?> €</td>
                                           <td><?= $avion['mode_achat'] === 'credit' ? t('admin_flotte_mode_credit') : t('admin_flotte_mode_comptant') ?></td>
                                 <td style="white-space: nowrap;">
-                                                <a href="?action=liberer&id=<?= $avion['id'] ?>" 
+                                                <a href="#" 
                                                     title="<?= t('admin_flotte_action_liberer_title') ?>"
                                                     onclick="return confirmLiberer(<?= $avion['id'] ?>, '<?= htmlspecialchars($avion['immat']) ?>')">
                                                     <?= t('admin_flotte_action_liberer') ?></a>
                                     <?php if ((int)($avion['controle_a_faire'] ?? 0) === 1): ?>
                                         &nbsp;|&nbsp;
-                                        <a href="?action=controle_ok&id=<?= $avion['id'] ?>"
+                                        <a href="#"
                                             title="<?= t('admin_flotte_action_controle_ok_title') ?>"
-                                            onclick="return confirm('<?= t('admin_flotte_confirm_controle_ok') ?>')">
+                                            onclick="return confirmControleOk(<?= $avion['id'] ?>, '<?= t('admin_flotte_confirm_controle_ok') ?>')">
                                             <?= t('admin_flotte_action_controle_ok') ?></a>
                                     <?php endif; ?>
                                     &nbsp;|&nbsp;
@@ -397,6 +398,12 @@ include __DIR__ . '/../includes/menu_logged.php';
         <?php endif; ?>
     </aside>
 </main>
+
+<!-- Formulaire caché pour libérer un avion ou valider son contrôle (POST) -->
+<form id="actionAvionForm" method="post" action="" style="display: none;">
+    <input type="hidden" name="action" id="actionAvionAction">
+    <input type="hidden" name="id" id="actionAvionId">
+</form>
 
 <!-- Formulaire caché pour la vente -->
 <form id="venteForm" method="post" action="" style="display: none;">
@@ -418,9 +425,22 @@ var sim_i18n = <?= json_encode([
 function confirmLiberer(id, immat) {
     var msg = sim_i18n.confirm_liberer.replace('{immat}', immat);
     if (confirm(msg)) {
-        window.location.href = '?action=liberer&id=' + encodeURIComponent(id);
+        envoyerActionAvion('liberer', id);
     }
     return false;
+}
+
+function confirmControleOk(id, msg) {
+    if (confirm(msg)) {
+        envoyerActionAvion('controle_ok', id);
+    }
+    return false;
+}
+
+function envoyerActionAvion(action, id) {
+    document.getElementById('actionAvionAction').value = action;
+    document.getElementById('actionAvionId').value = id;
+    document.getElementById('actionAvionForm').submit();
 }
 
 document.addEventListener('DOMContentLoaded', function() {
