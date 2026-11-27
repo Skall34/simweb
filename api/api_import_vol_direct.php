@@ -174,17 +174,8 @@ try {
     $majoration_mission = getMajorationMission($mission);
     $cout_horaire = getCoutHoraire($immat);
     $carburant = $departure_fuel - $arrival_fuel;
-    $temps_vol = '00:00:00';
-    if ($departure_time && $arrival_time) {
-        $t1 = new DateTime($departure_time);
-        $t2 = new DateTime($arrival_time);
-        // Si l'heure d'arrivée est inférieure ou égale à l'heure de départ, on ajoute 1 jour à l'arrivée
-        if ($t2 <= $t1) {
-            $t2->modify('+1 day');
-        }
-        $interval = $t1->diff($t2);
-        $temps_vol = $interval->format('%H:%I:%S');
-    }
+    // Temps de vol : arrivée - départ, ou durée sans les pauses si SimAddon l'envoie (flight_time_seconds, facultatif)
+    $temps_vol = calculerTempsVol($departure_time, $arrival_time, $data['flight_time_seconds'] ?? null, $logFile);
     $cout_vol = calculerRevenuNetVol($payload, $temps_vol,$distance, $majoration_mission, $carburant, $note, $cout_horaire,$immat);
 
     // 8. Ajout au carnet de vol avec le coût

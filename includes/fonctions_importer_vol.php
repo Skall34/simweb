@@ -657,3 +657,49 @@ function missionCompatibleAvecType($pdo, string $missionLibelle, string $typeAvi
     return in_array($typeAvion, $liste, true);
 }
 
+/**
+ * Calcule le temps de vol (HH:MM:SS) d'un vol importé.
+ *
+ * Base : arrivée - départ (heures envoyées par SimAddon, +1 jour si l'arrivée
+ * est avant ou égale au départ).
+ * Si SimAddon envoie la durée sans les pauses du simulateur (flight_time_seconds,
+ * en secondes, à partir de la version qui suit 6.1.1), elle est utilisée,
+ * plafonnée à la durée de base + 2 minutes (les heures n'ont pas les secondes).
+ * Une valeur absente, non numérique, nulle ou trop grande est ignorée :
+ * les anciennes versions de SimAddon gardent le calcul de base.
+ *
+ * @param string     $departure_time      'Y-m-d H:i:s' (ou toute date lisible par DateTime)
+ * @param string     $arrival_time        idem
+ * @param mixed|null $flightTimeSeconds   valeur reçue telle quelle (peut être null)
+ * @param string|null $logFile
+ * @return string 'HH:MM:SS'
+ */
+function calculerTempsVol($departure_time, $arrival_time, $flightTimeSeconds = null, $logFile = null) {
+    $base = 0;
+    if ($departure_time && $arrival_time) {
+        $t1 = new DateTime($departure_time);
+        $t2 = new DateTime($arrival_time);
+        if ($t2 <= $t1) {
+            $t2->modify('+1 day');
+        }
+        $base = $t2->getTimestamp() - $t1->getTimestamp();
+    }
+    $secondes = $base;
+
+    if ($flightTimeSeconds !== null && $flightTimeSeconds !== '') {
+        $valeur = is_numeric($flightTimeSeconds) ? (int)round((float)$flightTimeSeconds) : -1;
+        if ($valeur > 0 && $valeur <= $base + 120) {
+            $secondes = $valeur;
+            if ($logFile) {
+                logMsg("[calculerTempsVol] durée SimAddon sans pause : {$valeur} s (heures : {$base} s)", $logFile);
+            }
+        } elseif ($logFile) {
+            logMsg("[calculerTempsVol] flight_time_seconds ignoré (" . substr((string)$flightTimeSeconds, 0, 20) . ", heures : {$base} s)", $logFile);
+        }
+    }
+
+    $h = intdiv($secondes, 3600);
+    $m = intdiv($secondes % 3600, 60);
+    $sec = $secondes % 60;
+    return sprintf('%02d:%02d:%02d', $h, $m, $sec);
+}
