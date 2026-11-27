@@ -20,6 +20,7 @@ require_once __DIR__ . '/../includes/mail_utils.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/fonctions_financieres.php';
 require_once __DIR__ . '/../includes/generer_fiche_paie.php';
+require_once __DIR__ . '/../includes/cron_garde.php';
 require_once __DIR__ . '/../lang.php';
 
 // Définir la langue par défaut pour les scripts (pas de session)
@@ -30,10 +31,16 @@ if (!isset($_SESSION['lang'])) {
 // Mode test : si true, les mails aux pilotes sont envoyés à l'admin uniquement
 $test_mode = false; // Passe à true pour tester sans envoi aux pilotes
 
-// Date du paiement (dernier jour du mois précédent)
-$date_paiement = date('Y-m-01', strtotime('first day of this month -1 day'));
+// Date du paiement : 1er jour du mois payé (le mois précédent).
+// M-04 : avant, 'first day of this month -1 day' ne donnait le mois précédent que si le script
+// tournait le 1er ; relancé un autre jour, il donnait le mois courant (et la garde ne voyait rien).
+$date_paiement = date('Y-m-01', strtotime('first day of last month'));
 
 logMsg('[SALAIRE] Début du script de paiement des salaires', __DIR__ . '/logs/paiement_salaires.log');
+
+// M-04 : pas deux exécutions en même temps ; un pilote déjà payé pour la période est sauté (voir plus bas)
+cron_prendre_verrou($pdo, 'paiement_salaires', __DIR__ . '/logs/paiement_salaires.log');
+$stmtDejaPaye = $pdo->prepare("SELECT COUNT(*) FROM SALAIRES WHERE id_pilote = ? AND date_de_paiement = ?");
 
 $stmtPilotes = $pdo->query("SELECT id, email, grade_id, prenom, nom, callsign FROM PILOTES WHERE actif = 1 AND email IS NOT NULL AND email != ''");
 $pilotes = $stmtPilotes->fetchAll(PDO::FETCH_ASSOC);
@@ -122,6 +129,14 @@ foreach ($pilotes as $index => $pilote) {
     if (($heures_mois <= 0 || (($total_sec === null || $total_sec == 0) && ($total_fret_kg === null || $total_fret_kg == 0))) && $prime_risque <= 0) {
         logMsg('[INFO] Aucune heure de vol pour ce pilote sur la période, traitement ignoré.', __DIR__ . '/logs/paiement_salaires.log');
         echo "Aucune heure de vol pour ce pilote sur la période, traitement ignoré.\n--- Fin traitement pilote ---\n\n";
+        continue;
+    }
+
+    // M-04 : salaire de cette période déjà versé (script relancé) -> rien à refaire, ni mail
+    $stmtDejaPaye->execute([$pilote['id'], $date_paiement]);
+    if ((int)$stmtDejaPaye->fetchColumn() > 0) {
+        logMsg('[INFO] Salaire déjà versé pour la période ' . $date_paiement . ' : pilote ignoré.', __DIR__ . '/logs/paiement_salaires.log');
+        echo "Salaire déjà versé pour cette période : ignoré.\n--- Fin traitement pilote ---\n\n";
         continue;
     }
 

@@ -25,6 +25,8 @@
 
  Utilisation :
  - À lancer une fois par mois (cron ou manuel).
+ - Un second lancement dans le même mois ne prélève rien (M-04) ;
+   option --force (ligne de commande) pour prélever quand même.
  - Adapter le taux si besoin via l'admin (variable taux_assurance).
 
  Auteur :
@@ -38,7 +40,17 @@ require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/mail_utils.php';
 require_once __DIR__ . '/../includes/fonctions_financieres.php';
+require_once __DIR__ . '/../includes/cron_garde.php';
 $logFile = dirname(__DIR__) . '/scripts/logs/assurance_mensuelle.log';
+
+// M-04 : pas deux exécutions en même temps, et une seule assurance par mois (sauf --force)
+cron_prendre_verrou($pdo, 'assurance_mensuelle', $logFile);
+$stmtDeja = $pdo->query("SELECT COUNT(*) FROM finances_depenses WHERE type = 'assurance' AND date >= DATE_FORMAT(CURDATE(), '%Y-%m-01') AND date < DATE_FORMAT(CURDATE() + INTERVAL 1 MONTH, '%Y-%m-01')");
+if ((int)$stmtDeja->fetchColumn() > 0 && !cron_option_force()) {
+    logMsg("Assurance déjà prélevée ce mois-ci : rien à faire (relancer avec --force pour prélever à nouveau).", $logFile);
+    echo "Assurance déjà prélevée ce mois-ci : rien à faire.\n";
+    exit(0);
+}
 
 logMsg("--- Démarrage du script d'assurance mensuelle ---", $logFile);
 logMsg("--- Script assurance_mensuelle.php lancé ---", $logFile);
