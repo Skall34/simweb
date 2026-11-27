@@ -32,6 +32,12 @@ if ($selected_id) {
     }
 }
 
+// G-11 : seul un super-admin peut changer l'e-mail, les droits ou le statut d'un super-admin
+// (sinon un admin pourrait changer son e-mail puis demander un nouveau mot de passe).
+$superAdmins = array_filter(array_map('trim', explode(',', VA_SUPER_ADMIN_CALLSIGNS)));
+$moiSuperAdmin = in_array((string)$callsign, $superAdmins, true);
+$cibleProtegee = $info && !$moiSuperAdmin && in_array((string)$info['callsign'], $superAdmins, true);
+
 // Mise à jour des infos
 $message = '';
 if (isset($_POST['update']) && $info) {
@@ -41,6 +47,11 @@ if (isset($_POST['update']) && $info) {
     $admin = isset($_POST['admin']) ? 1 : 0;
     $actif = isset($_POST['actif']) ? 1 : 0;
     $grade_id = intval($_POST['grade_id'] ?? 1);
+    if ($cibleProtegee) {
+        $email = $info['email'];
+        $admin = (int)$info['admin'];
+        $actif = (int)$info['actif'];
+    }
     $stmt = $pdo->prepare('UPDATE PILOTES SET prenom = ?, nom = ?, email = ?, admin = ?, actif = ?, grade_id = ? WHERE id = ?');
     if ($stmt->execute([$prenom, $nom, $email, $admin, $actif, $grade_id, $selected_id])) {
         $message = t('admin_pilots_success_update');
@@ -89,7 +100,7 @@ include __DIR__ . '/../includes/menu_logged.php';
         </div>
         <div class="form-row">
             <label><?= t('admin_pilots_label_email') ?></label>
-            <input type="email" name="email" value="<?= htmlspecialchars($info['email']) ?>">
+            <input type="email" name="email" value="<?= htmlspecialchars($info['email']) ?>"<?= $cibleProtegee ? ' disabled' : '' ?>>
         </div>
         <div class="form-row">
             <label><?= t('admin_pilots_label_hours') ?></label>
@@ -109,11 +120,11 @@ include __DIR__ . '/../includes/menu_logged.php';
             <label></label>
             <div class="checkbox-group">
                 <label class="checkbox-inline">
-                    <input type="checkbox" name="admin" value="1" <?= $info['admin']==1?'checked':'' ?>>
+                    <input type="checkbox" name="admin" value="1" <?= $info['admin']==1?'checked':'' ?><?= $cibleProtegee ? ' disabled' : '' ?>>
                     <?= t('admin_pilots_label_admin') ?>
                 </label>
                 <label class="checkbox-inline">
-                    <input type="checkbox" name="actif" value="1" <?= (isset($info['actif']) && $info['actif']==1)?'checked':'' ?>>
+                    <input type="checkbox" name="actif" value="1" <?= (isset($info['actif']) && $info['actif']==1)?'checked':'' ?><?= $cibleProtegee ? ' disabled' : '' ?>>
                     <?= t('admin_pilots_label_actif') ?>
                 </label>
             </div>

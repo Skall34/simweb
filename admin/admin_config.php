@@ -1,6 +1,13 @@
 <?php
 require_once __DIR__ . '/../includes/require_admin.php';
 require_once __DIR__ . '/../lang.php';
+
+// G-11 : config.ini (mots de passe de la base et du SMTP) est réservé aux super-admins
+$superAdmins = array_filter(array_map('trim', explode(',', VA_SUPER_ADMIN_CALLSIGNS)));
+if (!in_array((string)$callsign, $superAdmins, true)) {
+    header('Location: /index.php');
+    exit;
+}
 require_once __DIR__ . '/../includes/header.php';
 require_once __DIR__ . '/../includes/menu_logged.php';
 
