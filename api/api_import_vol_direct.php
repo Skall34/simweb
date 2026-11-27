@@ -80,8 +80,12 @@ api_require_pilote($pdo, $session_token, $data['callsign'], $logFile, ' Le vol r
 
 
 // Formatage et nettoyage
-$departure_time = str_replace('T', ' ', $data['departure_time']) . ':00';
-$arrival_time = str_replace('T', ' ', $data['arrival_time']) . ':00';
+// M-02 : heures au format de la langue de Windows ("14:30", "2:30 PM", "14 h 30", "14.30"...)
+$departure_time = normaliserHeureVol($data['departure_time']);
+$arrival_time = normaliserHeureVol($data['arrival_time']);
+$heuresInvalides = [];
+if ($departure_time === null) { $heuresInvalides[] = "Heure de départ illisible : '" . substr($data['departure_time'], 0, 40) . "'"; $departure_time = '00:00:00'; }
+if ($arrival_time === null) { $heuresInvalides[] = "Heure d'arrivée illisible : '" . substr($data['arrival_time'], 0, 40) . "'"; $arrival_time = '00:00:00'; }
 $callsign = trim($data['callsign']);
 $immat = trim($data['immatriculation']);
 $departure_icao = strtoupper(trim($data['departure_icao']));
@@ -103,7 +107,7 @@ $tracegps = isset($data['tracegps']) ? trim($data['tracegps']) : '';
 logMsg("[api_import_vol_direct] ✅ Début traitement vol (callsign: $callsign)", $logFile);
 // Harmonisation avec importer_vol.php :
 try {
-    $erreurs = [];
+    $erreurs = $heuresInvalides;
 
     // 1. Contrôles basiques
     if (!$callsign || !$immat || !$departure_icao || !$arrival_icao) {
@@ -158,9 +162,14 @@ try {
             logMsg("[api_import_vol_direct] ❌ $err", $logFile);
         }
         rejeterVolDirect($pdo, $callsign, $immat, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $departure_time, $arrival_time, $payload, $commentaire, $note, $mission, implode(' | ', $erreurs), $horodateur, $logFile);
+        // S-01 / M-10 : code HTTP d'erreur, pour que SimAddon (6.1.1 compris) affiche le refus
+        http_response_code(422);
         echo json_encode(['status' => 'error', 'message' => implode(' | ', $erreurs)]);
         return;
     }
+
+    // M-01 : tout l'enregistrement du vol dans une transaction (fret, carnet, flotte, finances, usure)
+    $pdo->beginTransaction();
 
     // 6. Traitement du fret
     if ($payload > 0) {
@@ -191,8 +200,13 @@ try {
     if (empty($tracegps)) {
         $tracegps = "Aucune trace GPS fournie pour le vol $vol_id";
     }else{
-        ajouterTraceGPS($vol_id, $tracegps, $logFile);
-        logMsg("[api_import_vol_direct] Ajout de la trace GPS ajoutée pour le vol ID $vol_id", $logFile);
+        // M-05 : une trace GPS refusée n'empêche plus l'enregistrement du vol
+        try {
+            ajouterTraceGPS($vol_id, $tracegps, $logFile);
+            logMsg("[api_import_vol_direct] Ajout de la trace GPS ajoutée pour le vol ID $vol_id", $logFile);
+        } catch (PDOException $eTrace) {
+            logMsg("[api_import_vol_direct] ⚠ Trace GPS refusée pour le vol ID $vol_id, vol gardé sans trace : " . $eTrace->getMessage(), $logFile);
+        }
     }
     
     // 10. Mise à jour de la flotte
@@ -254,6 +268,8 @@ try {
         }
     }
 
+    $pdo->commit();
+
     // 15. Envoi du mail recapitulatif enrichi
     if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
         $subject = "[SimWeb] Rapport import vol direct ACARS - " . date('d/m/Y H:i');
@@ -306,8 +322,11 @@ try {
     logMsg("[api_import_vol_direct] ✅ Vol traité avec succès (callsign: $callsign)", $logFile);
     $compagnyName = t('company_name');
     echo json_encode(['status' => 'success', 'message' => "Thank you for flying with $compagnyName!"]);
-} catch (PDOException $e) {
-    logMsg("[api_import_vol_direct] ❌ Erreur DB : " . $e->getMessage(), $logFile);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    logMsg("[api_import_vol_direct] ❌ Erreur : " . $e->getMessage(), $logFile);
     http_response_code(500); // Erreur serveur
-    echo json_encode(['status' => 'error', 'message' => '❌ Erreur SQL : ' . $e->getMessage()]);
+    echo json_encode(['status' => 'error', 'message' => '❌ Erreur serveur : vol non enregistré, réessayez plus tard.']);
 }

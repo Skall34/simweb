@@ -703,3 +703,70 @@ function calculerTempsVol($departure_time, $arrival_time, $flightTimeSeconds = n
     $sec = $secondes % 60;
     return sprintf('%02d:%02d:%02d', $h, $m, $sec);
 }
+
+/**
+ * Normalise une heure de vol envoyée par SimAddon (M-02).
+ *
+ * SimAddon jusqu'à 6.1.1 envoie DateTime.ToShortTimeString(), qui dépend de la
+ * langue de Windows : "14:30", "2:30 PM", "14 h 30", "14.30", "오후 2:30"...
+ * Accepte aussi une date devant ("2026-06-01T10:00", "2026-06-01 10:00:00").
+ *
+ * @param string $raw
+ * @return string|null 'H:i:s', ou 'Y-m-d H:i:s' si une date est fournie ; null si illisible
+ */
+function normaliserHeureVol($raw) {
+    if (!is_string($raw)) {
+        return null;
+    }
+    $s = trim(preg_replace('/\s+/u', ' ', $raw));
+    if ($s === '' || strlen($s) > 40) {
+        return null;
+    }
+
+    $date = null;
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})[T ](.*)$/u', $s, $m)) {
+        if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+            return null;
+        }
+        $date = "$m[1]-$m[2]-$m[3]";
+        $s = trim($m[4]);
+    }
+
+    // Indicateur matin / après-midi, avant ou après l'heure
+    $pm = null;
+    $marqueurs = [
+        '/\b(p\.?\s?m\.?)$/iu' => true, '/\b(a\.?\s?m\.?)$/iu' => false,
+        '/^(p\.?\s?m\.?)\s*/iu' => true, '/^(a\.?\s?m\.?)\s*/iu' => false,
+        '/(오후|下午|午後)/u' => true, '/(오전|上午|午前)/u' => false,
+    ];
+    foreach ($marqueurs as $re => $estPm) {
+        if (preg_match($re, $s)) {
+            $pm = $estPm;
+            $s = trim(preg_replace($re, '', $s));
+            break;
+        }
+    }
+
+    // heures, séparateur (: . h H), minutes, secondes facultatives
+    if (!preg_match('/^(\d{1,2})\s?(?::|\.|h|H)\s?(\d{2})(?:\s?(?::|\.|m|min)\s?(\d{2}))?\s?(?:s)?$/u', $s, $m)) {
+        return null;
+    }
+    $h = (int)$m[1];
+    $i = (int)$m[2];
+    $sec = isset($m[3]) && $m[3] !== '' ? (int)$m[3] : 0;
+    if ($pm !== null) {
+        if ($h < 1 || $h > 12) {
+            return null;
+        }
+        if ($pm && $h < 12) {
+            $h += 12;
+        } elseif (!$pm && $h === 12) {
+            $h = 0;
+        }
+    }
+    if ($h > 23 || $i > 59 || $sec > 59) {
+        return null;
+    }
+    $heure = sprintf('%02d:%02d:%02d', $h, $i, $sec);
+    return $date ? "$date $heure" : $heure;
+}
