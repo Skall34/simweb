@@ -36,6 +36,7 @@ require_once __DIR__ . '/../includes/fonctions_importer_vol.php';
 require_once __DIR__ . '/../includes/fonctions_maintenance.php';
 require_once __DIR__ . '/../includes/fonctions_controle_vol.php';
 require_once __DIR__ . '/../includes/calcul_cout.php';
+require_once __DIR__ . '/../includes/api_auth.php';
 require_once __DIR__ . '/../lang.php';
 
 date_default_timezone_set('Europe/Paris');
@@ -73,6 +74,9 @@ foreach ($required as $field) {
 }
 
 $session_token = $data['session_token'];
+
+// G-05 : le jeton doit être valide et appartenir au pilote du callsign (HTTP 401 sinon, vol non enregistré)
+api_require_pilote($pdo, $session_token, $data['callsign'], $logFile, ' Le vol reste dans le carnet local de SimAddon : renvoyez-le après reconnexion.');
 
 
 // Formatage et nettoyage

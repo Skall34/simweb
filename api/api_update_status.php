@@ -16,6 +16,8 @@
  - latitude : Latitude actuelle
  - longitude : Longitude actuelle
 
+ - session_token : jeton SimAddon du pilote (vérifié, HTTP 401 sinon)
+
  Paramètres POST (optionnels) :
  - arrival_icao : Code ICAO d'arrivée
 
@@ -38,6 +40,7 @@
 -------------------------------------------------------------
 */
 require_once __DIR__ . '/../includes/db_connect.php';
+require_once __DIR__ . '/../includes/api_auth.php';
 header('Content-Type: application/json');
 
 // Refuser toute méthode autre que POST
@@ -64,11 +67,14 @@ foreach ($required as $field) {
     }
 }
 
+// G-06 : jeton valide et appartenant au pilote du callsign (HTTP 401 sinon)
+api_require_pilote($pdo, $data['session_token'] ?? '', $data['callsign'], dirname(__DIR__) . '/scripts/logs/api_update_status.log');
+
 // Formatage et nettoyage
 $callsign = trim($data['callsign']);
 $immat = trim($data['plane']);
 $departure_icao = strtoupper(trim($data['departure_icao']));
-$arrival_icao = strtoupper(trim($data['arrival_icao']));
+$arrival_icao = strtoupper(trim($data['arrival_icao'] ?? ''));
 $flying = intval($data['flying']);
 $latitude = doubleval($data['latitude']);
 $longitude = doubleval($data['longitude']);
@@ -116,5 +122,6 @@ try {
     echo json_encode(['status' => 'success', 'message' => '✅ status mis à jour avec succès Latitude: ' . $latitude . ', Longitude: ' . $longitude]);
 } catch (PDOException $e) {
     http_response_code(500); // Erreur serveur
-    echo json_encode(['status' => 'error', 'message' => '❌ Erreur SQL : ' . $e->getMessage()]);
+    error_log('api_update_status : ' . $e->getMessage());
+    echo json_encode(['status' => 'error', 'message' => '❌ Erreur serveur']);
 }

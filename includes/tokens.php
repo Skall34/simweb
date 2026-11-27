@@ -13,7 +13,7 @@ require_once __DIR__ . '/db_connect.php';
  */
 function check_token($token) {
     global $pdo;
-    logMsg('Checking token: ' . ($token ?? 'NULL'), 'tokens');
+    logMsg('Checking token: ' . (empty($token) ? 'NULL' : substr($token, 0, 6) . '...'), 'tokens'); // G-12 : jamais le jeton entier
     if (empty($token)) {
         return null;
     }
@@ -30,7 +30,7 @@ function check_token($token) {
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         
         if (!$row) {
-            logMsg('Token not found: ' . $token, 'tokens');
+            logMsg('Token not found: ' . substr($token, 0, 6) . '...', 'tokens');
             return null;
         }
         logMsg('Token found for user_id: ' . $row['user_id'], 'tokens');
