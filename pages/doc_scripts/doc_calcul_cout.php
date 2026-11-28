@@ -6,66 +6,64 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 <div class="container grades-container">
     <h1><?= t('doc_calcul_title') ?></h1>
     <section>
-        <h2><?= t('doc_calcul_section_title') ?></h2>
+        <h2><?= t('doc_calcul_detail_title') ?></h2>
         <p><?= t('doc_calcul_intro') ?></p>
-        <h3><?= t('doc_calcul_params_title') ?></h3>?></h3>
+        <h3><?= t('doc_calcul_params_title') ?></h3>
         <ul>
-            <li><?= t('doc_calcul_param1') ?></li>
-            <li><?= t('doc_calcul_param2') ?></li>
-            <li><?= t('doc_calcul_param3') ?></li>
-            <li><?= t('doc_calcul_param4') ?></li>
-            <li><?= t('doc_calcul_param5') ?></li>
-            <li><?= t('doc_calcul_param6') ?></li>
-            <li><?= t('doc_calcul_param7') ?></li>
+            <li><strong><?= t('doc_calcul_param_fret') ?></strong> : <?= t('doc_calcul_param_fret_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_distance') ?></strong> : <?= t('doc_calcul_param_distance_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_duree') ?></strong> : <?= t('doc_calcul_param_duree_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_mission') ?></strong> : <?= t('doc_calcul_param_mission_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_carburant') ?></strong> : <?= t('doc_calcul_param_carburant_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_note') ?></strong> : <?= t('doc_calcul_param_note_desc') ?></li>
+            <li><strong><?= t('doc_calcul_param_cout_horaire') ?></strong> : <?= t('doc_calcul_param_cout_horaire_desc') ?></li>
         </ul>
         <h3><?= t('doc_calcul_etapes_title') ?></h3>
         <ol>
             <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape1_title') ?></h4>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_coef_note_title') ?></h4>
                 <ul>
-                    <li><?= t('doc_calcul_etape1_coef1') ?></li>
-                    <li><?= t('doc_calcul_etape1_coef2') ?></li>
-                    <li><?= t('doc_calcul_etape1_coef3') ?></li>
-                    <li><?= t('doc_calcul_etape1_objectif') ?></li>
+                    <li><?= t('doc_calcul_coef_crash') ?></li>
+                    <li><?= t('doc_calcul_coef_moyen') ?></li>
+                    <li><?= t('doc_calcul_coef_bon') ?></li>
+                    <li><?= t('doc_calcul_coef_objectif') ?></li>
                 </ul>
             </li>
             <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape2_title') ?></h4>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_majoration_title') ?></h4>
                 <ul>
-                    <li><?= t('doc_calcul_etape2_text1') ?></li>
-                    <li><?= t('doc_calcul_etape2_text2') ?></li>
+                    <li><?= t('doc_calcul_majoration_1') ?></li>
+                    <li><?= t('doc_calcul_majoration_2') ?></li>
                 </ul>
             </li>
             <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape3_title') ?></h4>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_cout_horaire_title') ?></h4>
                 <ul>
-                    <li><?= t('doc_calcul_etape3_text1') ?></li>
-                    <li><?= t('doc_calcul_etape3_text2') ?></li>
+                    <li><?= t('doc_calcul_cout_horaire_1') ?></li>
+                    <li><?= t('doc_calcul_cout_horaire_2') ?></li>
                 </ul>
             </li>
             <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape4_title') ?></h4>
-                <ul>                   
-                    <li><?= t('doc_calcul_etape4_revenu') ?></li>
-                    <li><?= t('doc_calcul_etape4_carburant') ?></li>
-                    <li><?= t('doc_calcul_etape4_appareil') ?></li>
-                </ul>
-            </li>
-            <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape5_title') ?></h4>
-                <ul>                   
-                    <li><?= t('doc_calcul_etape5_revenu') ?></li>
-                    <li><?= t('doc_calcul_etape5_carburant') ?></li>
-                    <li><?= t('doc_calcul_etape5_appareil') ?></li>
-                </ul>
-            </li>
-            <li>
-                <h4 class="sous-chapitre"><?= t('doc_calcul_etape6_title') ?></h4>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_court_title') ?></h4>
                 <ul>
-                    <li><?= t('doc_calcul_etape6_formule') ?><br>
-                        <code><?= t('doc_calcul_etape6_formule_code') ?></code>
-                    </li>
-                    <li><?= t('doc_calcul_etape6_log') ?></li>
+                    <li><strong><?= t('doc_calcul_court_revenu') ?></strong> : <?= t('doc_calcul_court_revenu_formule') ?></li>
+                    <li><strong><?= t('doc_calcul_cout_carburant') ?></strong> : <?= t('doc_calcul_cout_carburant_formule') ?></li>
+                    <li><strong><?= t('doc_calcul_cout_appareil') ?></strong> : <?= t('doc_calcul_cout_appareil_formule') ?></li>
+                </ul>
+            </li>
+            <li>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_long_title') ?></h4>
+                <ul>
+                    <li><strong><?= t('doc_calcul_court_revenu') ?></strong> : <?= t('doc_calcul_long_revenu_formule') ?></li>
+                    <li><strong><?= t('doc_calcul_cout_carburant') ?></strong> : <?= t('doc_calcul_cout_carburant_formule') ?></li>
+                    <li><strong><?= t('doc_calcul_cout_appareil') ?></strong> : <?= t('doc_calcul_cout_appareil_formule') ?></li>
+                </ul>
+            </li>
+            <li>
+                <h4 class="sous-chapitre"><?= t('doc_calcul_net_title') ?></h4>
+                <ul>
+                    <li><?= t('doc_calcul_net_formule_label') ?> :<br><code><?= t('doc_calcul_net_formule') ?></code></li>
+                    <li><?= t('doc_calcul_net_audit') ?></li>
                 </ul>
             </li>
         </ol>
@@ -80,17 +78,17 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li><?= t('doc_calcul_exemple_cout') ?></li>
         </ul>
         <ul class="exemple-calculs">
-            <li><?= t('doc_calcul_exemple_calc1') ?></li>
-            <li><?= t('doc_calcul_exemple_calc2') ?></li>
-            <li><?= t('doc_calcul_exemple_calc3') ?></li>
-            <li><?= t('doc_calcul_exemple_calc4') ?></li>
+            <li><?= t('doc_calcul_exemple_calcul1') ?></li>
+            <li><?= t('doc_calcul_exemple_calcul2') ?></li>
+            <li><?= t('doc_calcul_exemple_calcul3') ?></li>
+            <li><?= t('doc_calcul_exemple_calcul4') ?></li>
         </ul>
         <h3><?= t('doc_calcul_fonctions_title') ?></h3>
         <ul>
-            <li><code>coef_note($note)</code>.</li>
-            <li><code>getMajorationMission($mission_libelle)</code> : <?= t('doc_calcul_fonction2') ?></li>
-            <li><code>getCoutHoraire($immat)</code> : <?= t('doc_calcul_fonction3') ?></li>
-            <li><code>calculerRevenuNetVol($payload, $temps_vol, $majoration_mission, $carburant, $note, $cout_horaire)</code> : <?= t('doc_calcul_fonction4') ?></li>
+            <li><code><?= t('doc_calcul_fonction_coef') ?></code></li>
+            <li><?= t('doc_calcul_fonction_majoration') ?></li>
+            <li><?= t('doc_calcul_fonction_cout') ?></li>
+            <li><?= t('doc_calcul_fonction_calcul') ?></li>
         </ul>
     </section>
     <div class="text-center doc-back">

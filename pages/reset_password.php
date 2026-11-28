@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/../includes/db_connect.php';
+require_once __DIR__ . '/../includes/mot_de_passe.php';
 include __DIR__ . '/../includes/header.php';
 
 $msg = '';
+$erreur = '';
 
 if (isset($_GET['token'])) {
     $token = $_GET['token'];
@@ -12,17 +14,28 @@ if (isset($_GET['token'])) {
 
     if ($row && strtotime($row['expires_at']) > time()) {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $newpass = $_POST['newpass'];
-            $hash = password_hash($newpass, PASSWORD_DEFAULT);
+            $newpass = $_POST['newpass'] ?? '';
+            if (mot_de_passe_trop_court($newpass)) {
+                $erreur = t('password_too_short', ['min' => MOT_DE_PASSE_LONGUEUR_MIN]);
+            } else {
+                $hash = password_hash($newpass, PASSWORD_DEFAULT);
 
-            // Met à jour le mot de passe dans la table PILOTES
-            $stmt = $pdo->prepare("UPDATE PILOTES SET password = :hash WHERE email = :email");
-            $stmt->execute(['hash' => $hash, 'email' => $row['email']]);
+                // Met à jour le mot de passe dans la table PILOTES
+                $stmt = $pdo->prepare("UPDATE PILOTES SET password = :hash WHERE email = :email");
+                $stmt->execute(['hash' => $hash, 'email' => $row['email']]);
 
-            // Supprime le token
-            $pdo->prepare("DELETE FROM password_resets WHERE token = :token")->execute(['token' => $token]);
+                // G-13 : révoque les jetons SimAddon du ou des comptes de cette adresse
+                $ids = $pdo->prepare("SELECT id FROM PILOTES WHERE email = :email");
+                $ids->execute(['email' => $row['email']]);
+                foreach ($ids->fetchAll(PDO::FETCH_COLUMN) as $piloteId) {
+                    revoquer_jetons_simaddon($pdo, $piloteId);
+                }
 
-            $msg = "Votre mot de passe a bien été réinitialisé !";
+                // Supprime le token
+                $pdo->prepare("DELETE FROM password_resets WHERE token = :token")->execute(['token' => $token]);
+
+                $msg = 'ok';
+            }
         }
         ?>
         <main>
@@ -30,10 +43,13 @@ if (isset($_GET['token'])) {
             <?php if ($msg): ?>
                 <div class="alert success"><?= t('reset_password_success') ?></div>
             <?php else: ?>
-                <form method="post" class="form-inscription" style="max-width:400px;">
+                <?php if ($erreur): ?>
+                    <div class="alert error"><?= htmlspecialchars($erreur, ENT_QUOTES) ?></div>
+                <?php endif; ?>
+                <form method="post" class="form-inscription form-etroite">
                     <div class="form-group">
                         <label for="newpass"><?= t('reset_password_new') ?> :</label>
-                        <input type="password" name="newpass" id="newpass" required>
+                        <input type="password" name="newpass" id="newpass" required minlength="<?= MOT_DE_PASSE_LONGUEUR_MIN ?>">
                     </div>
                     <button type="submit" class="btn"><?= t('reset_password_change') ?></button>
                 </form>

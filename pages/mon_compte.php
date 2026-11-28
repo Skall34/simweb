@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/require_login.php';
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/log_func.php';
+require_once __DIR__ . '/../includes/mot_de_passe.php';
 
 $id = $_SESSION['user']['id'];
 
@@ -48,14 +49,20 @@ if (isset($_POST['old_password'], $_POST['new_password'], $_POST['new_password_c
     $new = $_POST['new_password'];
     $new_confirm = $_POST['new_password_confirm'];
     if ($new !== $new_confirm) {
-        $message = "Les nouveaux mots de passe ne correspondent pas.";
+        $message = 'account_password_mismatch';
+    } elseif (mot_de_passe_trop_court($new)) {
+        $message = 'password_too_short';
     } elseif (password_verify($old, $pilote['password'])) {
         $hash = password_hash($new, PASSWORD_DEFAULT);
         $stmt = $pdo->prepare('UPDATE PILOTES SET password = ? WHERE id = ?');
         $stmt->execute([$hash, $id]);
-        $message = "Mot de passe modifié avec succès.";
+        // G-13 : les jetons SimAddon donnés avec l'ancien mot de passe ne valent plus rien
+        $nbJetons = revoquer_jetons_simaddon($pdo, $id);
+        session_regenerate_id(true);
+        logMsg('Pilote ' . $id . ' : mot de passe changé, ' . $nbJetons . ' jeton(s) SimAddon révoqué(s)', __DIR__ . '/../scripts/logs/login.log');
+        $message = 'account_password_changed';
     } else {
-        $message = "Mot de passe actuel incorrect.";
+        $message = 'account_password_wrong';
     }
 }
 
@@ -107,9 +114,9 @@ include __DIR__ . '/../includes/menu_logged.php';
     <h2><?= t('account_title') ?></h2>
     <?php
     if ($message) {
-        $isSuccess = strpos($message, t('account_success_keyword')) !== false;
-        $color = $isSuccess ? '#1ca64c' : '#d60000';
-        echo "<div style='font-weight:bold;color:$color;margin-bottom:16px;'>" . t($message) . "</div>";
+        $texte = t($message, ['min' => MOT_DE_PASSE_LONGUEUR_MIN]);
+        $isSuccess = strpos($texte, t('account_success_keyword')) !== false;
+        echo "<div class='" . ($isSuccess ? 'message-success' : 'message-error') . "'>" . htmlspecialchars($texte, ENT_QUOTES) . "</div>";
     }
     ?>
 
@@ -176,11 +183,11 @@ include __DIR__ . '/../includes/menu_logged.php';
                     </div>
                     <div class="form-row">
                         <label for="new_password"><?= t('account_label_new_password') ?></label>
-                        <input type="password" name="new_password" id="new_password" required>
+                        <input type="password" name="new_password" id="new_password" required minlength="<?= MOT_DE_PASSE_LONGUEUR_MIN ?>">
                     </div>
                     <div class="form-row">
                         <label for="new_password_confirm"><?= t('account_label_confirm_new_password') ?></label>
-                        <input type="password" name="new_password_confirm" id="new_password_confirm" required>
+                        <input type="password" name="new_password_confirm" id="new_password_confirm" required minlength="<?= MOT_DE_PASSE_LONGUEUR_MIN ?>">
                     </div>
                     <div class="form-row">
                         <button type="submit" class="btn"><?= t('account_change_button') ?></button>

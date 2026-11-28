@@ -153,41 +153,6 @@ table.table-skywings tr:hover {
     transition: background 0.2s;
 }
 
-/* Style moderne pour la liste de sélection Skywings */
-.select-skywings {
-    position: relative;
-    display: inline-block;
-    width: 180px;
-    margin-bottom: 12px;
-}
-.select-skywings-select {
-    width: 100%;
-    padding: 7px 32px 7px 10px;
-    border-radius: 10px;
-    border: 1px solid #b3c6e0;
-    background: #f7fbff;
-    font-size: 0.98em;
-    color: #478ED4;
-    font-weight: bold;
-    appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
-    transition: border-color 0.2s;
-}
-.select-skywings-select:focus {
-    border-color: #478ED4;
-    outline: none;
-}
-.select-skywings-arrow {
-    position: absolute;
-    right: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    pointer-events: none;
-    font-size: 1em;
-    color: #478ED4;
-}
 /* RESET DE BASE */
 * {
   box-sizing: border-box;
@@ -1082,9 +1047,6 @@ footer {
 
 /* Filters form */
 .filters-form { margin-bottom:1em; display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; }
-.filters-form .icao-input { width:6em; }
-.filters-form .filter-select { margin-left:.4em; }
-.reset-btn { margin-left:.5em; }
 
 /* Filters grid layout (labels above inputs) */
 .filters-grid {
@@ -1104,11 +1066,6 @@ footer {
 /* Reservations list */
 .reservations-scroll { max-height:220px; overflow:auto; margin-bottom:10px; }
 .empty-msg { margin:0 0 10px 0; color:#555; }
-
-/* Map embed responsive container */
-.map-embed { position:relative; padding-bottom:56.25%; height:0; overflow:hidden; border-radius:10px; border:1px solid rgba(0,0,0,0.06); margin-top:6px; }
-.map-embed iframe.map-iframe { position:absolute; top:0; left:0; width:100%; height:100%; border:0; }
-.map-note { margin-top:10px; font-size:0.95em; color:#333; }
 
 /* Flash messages */
 .flash-success { font-weight:bold; color:#1ca64c; margin-bottom:16px; }
@@ -1151,22 +1108,11 @@ footer {
 .balance-value { font-size:1em; margin-left:10px; }
 .hidden { display:none !important; }
 
-/* Stats page helpers */
-.page-title { margin-bottom: 1.5em; }
-.stats-cards { display:flex; flex-wrap:wrap; gap:24px; margin-bottom:2.5em; }
-.charts-row { display:flex; flex-wrap:wrap; gap:40px; align-items:flex-start; margin-bottom:2.5em; }
-.chart-left { flex:1; min-width:320px; max-width:700px; }
-.chart-right { flex:3; min-width:600px; max-width:1400px; }
-.two-column-row { display:flex; flex-wrap:wrap; gap:40px; align-items:flex-start; margin-bottom:2.5em; }
-.records-box { font-size:1.13em; line-height:1.8; list-style:none; padding:0; margin:0; max-width:420px; text-align:center; background:#f8faff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.01); padding:24px 18px; display:inline-block; }
-.records-box li { margin-bottom:12px; }
-
 /* Column width helpers used in tables (percent based) */
 .col-10 { width: 10%; }
 .col-8 { width: 8%; }
 .col-6 { width: 6%; }
 .col-5 { width: 5%; }
-.col-70 { width: 70%; }
 
 /* Login form small helpers */
 .login-label { font-weight:600; color:#0d47a1; }
@@ -1288,33 +1234,16 @@ footer {
 }
 
 /* === ADMIN FLOTTE - Layout and forms === */
-.admin-flotte-main { max-width: 95%; margin: 0 auto; padding: 20px; }
-.admin-flotte-section { flex: 1; min-width: 360px; max-width: 520px; }
 .message-success { padding: 15px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 4px; color: #155724; margin-bottom: 20px; }
 .message-error { padding: 15px; background: #f8d7da; border: 1px solid #f5c6cb; border-radius: 4px; color: #721c24; margin-bottom: 20px; }
-.radio-section { margin-bottom: 10px; }
-.prix-info { margin: 8px 0 0 0; font-weight: bold; color: #0066cc; }
-.type-info { margin: 8px 0 0 0; font-weight: bold; color: #444; }
 .credit-fields { display: none; margin-top: 10px; }
 .credit-fields.visible { display: block; }
-.admin-section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 30px; }
-.admin-section h3 { margin-top: 0; color: #0066cc; }
-.admin-table { font-size: 0.9em; }
-.admin-table th { background: #f8f9fa; padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6; }
-.admin-table td { padding: 10px; border-bottom: 1px solid #dee2e6; }
-.btn-link { color: #0066cc; text-decoration: none; padding: 4px 8px; }
-.btn-link:hover { text-decoration: underline; }
-.btn-danger { color: #dc3545; }
-.avion-select-label { font-weight: bold; display: block; margin-bottom: 7px; }
-.avion-icon { color: #0066cc; font-size: 1.15em; vertical-align: middle; }
-.avion-select { width: 250px; }
-.avion-details { display: none; margin-bottom: 15px; }
-.avion-details.visible { display: block; }
-.achat-mode-text { font-style: italic; color: #555; }
-.btn-vendre { display: none; }
-.btn-vendre.visible { display: inline-block; }
-.mail-status-success { color: green; }
-.mail-status-warning { color: orange; }
+
+/* Messages .alert success / error (forgot_password, reset_password, saisie_manuelle, super-admin) */
+.alert { padding: 15px; border: 1px solid transparent; border-radius: 4px; margin-bottom: 20px; }
+.alert.success { background: #d4edda; border-color: #c3e6cb; color: #155724; }
+.alert.error { background: #f8d7da; border-color: #f5c6cb; color: #721c24; }
+.form-etroite { max-width: 400px; }
 
 /* === FORM ACTIONS - Global === */
 .form-actions { margin-top: 12px; }
@@ -1769,7 +1698,6 @@ footer {
     font-size: 1.13em;
     line-height: 1.8;
     list-style: none;
-    padding: 0;
     margin: 0;
     max-width: 420px;
     text-align: center;

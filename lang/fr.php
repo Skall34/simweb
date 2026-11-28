@@ -72,7 +72,6 @@ return [
 
     // --- Page : install ---
     'install_title' => 'Installation - Virtual Airline System',
-    'install_title_short' => 'Installation Virtual Airline',
     'install_subtitle' => 'Configuration automatisée en 5 étapes',
     'install_language_label' => 'Langue',
     'install_step1_label' => 'Vérifications',
@@ -86,7 +85,6 @@ return [
     'install_progress_config' => 'Configuration VA',
     'install_progress_install' => 'Installation',
     'install_progress_done' => 'Terminé',
-    'install_language_label' => 'Langue',
     'install_title_short' => 'Installation',
     'install_blocked_title' => 'Installation bloquée',
     'install_blocked_subtitle_installed' => 'Installation déjà effectuée',
@@ -421,6 +419,10 @@ return [
     // --- Page : my account ---
     'account_title' => 'Mon compte',
     'account_success_keyword' => 'succès',
+    'account_password_mismatch' => 'Les nouveaux mots de passe ne correspondent pas.',
+    'account_password_changed' => 'Mot de passe modifié avec succès. Reconnectez SimAddon au site.',
+    'account_password_wrong' => 'Mot de passe actuel incorrect.',
+    'password_too_short' => 'Le mot de passe doit contenir au moins {min} caractères.',
     'account_reserved_line_title' => 'Ligne régulière réservée',
     'account_no_active_reservation' => 'Aucune réservation active.',
     'account_table_line' => 'Ligne',
@@ -719,6 +721,7 @@ return [
     'mission_oppng' => 'OP Papouasie',
     'mission_vollibre' => 'Vol libre',
     'mission_longmoyen' => 'Long/moyen courrier',
+    'mission_kangourou' => 'Opération Kangourou',
     'mission_controle' => 'Mission de contrôle',
     'mission_revenue_coefficient' => 'Coefficient de revenu : x{coefficient}',
     // Page : missions/CARGO
@@ -844,10 +847,6 @@ return [
     'contact_discord_button' => 'Rejoindre notre serveur Discord',
     'contact_reply' => 'Nous vous répondrons dans les plus brefs délais.',
         // Contact page
-        'contact_title' => 'Contact',
-        'contact_intro' => 'Pour toute question ou demande d\'information, vous pouvez nous contacter via notre serveur Discord :',
-        'contact_discord_button' => 'Rejoindre notre serveur Discord',
-        'contact_reply' => 'Nous vous répondrons dans les plus brefs délais.',
 
         // --- Pages : Flights ---
         'flights_title' => 'Mes vols',
@@ -1353,9 +1352,9 @@ return [
     'doc_calcul_param_cout_horaire_desc' => 'dépend du type d\'appareil, récupéré via la flotte.',
     'doc_calcul_etapes_title' => '2. Étapes du calcul',
     'doc_calcul_coef_note_title' => 'Coefficient de note',
-    'doc_calcul_coef_crash' => 'Crash ou incident grave (note 1 ou 2) : coût d\'utilisation multiplié par 50 ou 100.',
-    'doc_calcul_coef_moyen' => 'Note moyenne (3 à 6) : coût d\'utilisation majoré modérément.',
-    'doc_calcul_coef_bon' => 'Bonne note (8 à 10) : coût d\'utilisation réduit (jusqu\'à 0,5x).',
+    'doc_calcul_coef_crash' => 'Crash (note 1) : aucun revenu, coût d\'utilisation × 10 (l\'assurance paie 90 %). Incident grave (note 2) : coût d\'utilisation × 50.',
+    'doc_calcul_coef_moyen' => 'Note moyenne (3 à 6) : coût d\'utilisation majoré (× 1,8 à × 1,2 ; note 7 : × 1).',
+    'doc_calcul_coef_bon' => 'Bonne note (8 à 10) : coût d\'utilisation réduit (× 0,8 à × 0,6).',
     'doc_calcul_coef_objectif' => 'Objectif : inciter à voler proprement.',
     'doc_calcul_majoration_title' => 'Majoration de mission',
     'doc_calcul_majoration_1' => 'Certaines missions (ponctuelles, spéciales) bénéficient d\'un coefficient multiplicateur sur les recettes.',
@@ -1381,13 +1380,13 @@ return [
     'doc_calcul_exemple_duree' => 'Durée : 2h30 (2,5h)',
     'doc_calcul_exemple_distance' => 'Distance : 300 nm',
     'doc_calcul_exemple_mission' => 'Mission : "OP FRANCE" (majoration 1,2)',
-    'doc_calcul_exemple_carburant' => 'Carburant : 600 L',
+    'doc_calcul_exemple_carburant' => 'Carburant : 600 kg',
     'doc_calcul_exemple_note' => 'Note : 8 (coef note : 0,8)',
     'doc_calcul_exemple_cout' => 'Coût horaire appareil : 350 €/h',
     'doc_calcul_exemple_calcul1' => 'Revenu brut = 2400 × 5 × 300 × 1,2 / 1000 = 4320 €',
     'doc_calcul_exemple_calcul2' => 'Coût carburant = 600 × 0,88 = 528 €',
     'doc_calcul_exemple_calcul3' => 'Coût appareil = 350 × 2,5 × 0,8 = 700 €',
-    'doc_calcul_exemple_calcul4' => 'Revenu net = 2160 – (528 + 700) = 3092€',
+    'doc_calcul_exemple_calcul4' => 'Revenu net = 4320 – (528 + 700) = 3092 €',
     'doc_calcul_fonctions_title' => '4. Fonctions principales du script',
     'doc_calcul_fonction_coef' => 'coef_note($note)',
     'doc_calcul_fonction_majoration' => 'getMajorationMission($mission_libelle) : récupère la majoration de la mission.',
@@ -2087,7 +2086,7 @@ Coût total maintenance : 1 000,00 €
 
     // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
     'doc_importer_etape1_text3' => 'Vérifie le jeton de session SimAddon',
-    'doc_importer_etape1_text3_suite' => ': il doit exister et appartenir au pilote (callsign). Sinon, réponse HTTP 401 et vol refusé. Un jeton expiré depuis moins de 24 h reste accepté, pour un vol commencé avant son expiration.',
+    'doc_importer_etape1_text3_suite' => ': il doit exister et appartenir au pilote (callsign). Sinon, réponse HTTP 401 et vol refusé. Un jeton expiré depuis moins de 24 h reste accepté, pour un vol commencé avant son expiration. Changer ou réinitialiser son mot de passe supprime tous les jetons du pilote : SimAddon doit alors se reconnecter au site.',
     'doc_importer_etape2_text2' => 'Accepte les heures dans les formats envoyés par Windows selon sa langue (14:30, 2:30 PM, 14 h 30, 14.30).',
     'doc_importer_etape3_text5' => 'Codes de réponse : vol refusé pour une raison métier = HTTP 422 avec le motif ; erreur interne = HTTP 500 avec un message générique (détail dans le log).',
     'doc_importer_etape4_text9' => 'Temps de vol : si SimAddon envoie',

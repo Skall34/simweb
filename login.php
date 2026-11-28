@@ -8,6 +8,10 @@ require_once 'lang.php';
 // support optional redirect parameter (only allow internal paths to avoid open-redirects)
 function is_safe_redirect($url) {
     if (!is_string($url) || $url === '') return false;
+    // G-14 : les navigateurs lisent « \ » comme « / » : « /\exemple.com » mène vers un autre site.
+    if (strpos($url, '\\') !== false) return false;
+    // ... et ignorent tabulations et retours à la ligne : « /\t/exemple.com » devient « //exemple.com ».
+    if (preg_match('/[\x00-\x1F\x7F]/', $url) === 1) return false;
     // allow only absolute paths starting with a single slash, not protocol-relative (//)
     if (preg_match('#^/(?!/)#', $url) === 1) return true;
 
@@ -17,10 +21,9 @@ function is_safe_redirect($url) {
     // if URL contains the simaddon callback marker anywhere, allow it under the same rules
     if (preg_match('#simaddon-callback#', $url) === 1) {
         $parts = parse_url($url);
-        // path-only (no host) is allowed
-        if (empty($parts['host'])) return true;
-        // if host present, only allow 127.0.0.1
-        if (isset($parts['host']) && $parts['host'] === '127.0.0.1') return true;
+        // G-14 : seulement http://127.0.0.1:port/... (adresse de SimAddon) ; un chemin sans hôte
+        // est déjà accepté plus haut s'il commence par un seul « / ».
+        if ($parts !== false && ($parts['scheme'] ?? '') === 'http' && ($parts['host'] ?? '') === '127.0.0.1') return true;
     }
 
     return false;
@@ -49,6 +52,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($user && password_verify($password, $user['password'])) {
         // Auth OK - Réinitialiser le rate limit
         resetRateLimit($pdo, 'login');
+        // G-14 : nouvel identifiant de session à chaque connexion (fixation de session)
+        session_regenerate_id(true);
     logMsg('User ' . $user['id'] . ' (' . $user['callsign'] . ') logged in successfully.', __DIR__ . '/scripts/logs/login.log');
         $_SESSION['user'] = [
             'id' => $user['id'],
@@ -61,8 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $update->execute(['id' => $user['id']]);
         // Associate token with session if provided (ensure session continuity)
         if (!empty($token)) {
-            // regenerate session id to prevent fixation and then store token
-            session_regenerate_id(true);
+            // session id already regenerated above (G-14); store token
             $_SESSION['ext_token'] = $token;
             // set a secure HttpOnly cookie to help continuity with external callbacks
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);

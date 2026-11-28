@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 return [
     // --- Page: admin_annulation_vol ---
     'admin_cancel_flight_title' => 'Cancelar un vuelo',
@@ -65,7 +65,7 @@ return [
     'admin_variables_label_taux_assurance' => 'Tasa de seguro (%)',
     'admin_variables_label_reservation_timeout_hours' => 'Duración de validez de una reserva (horas)',
     'admin_variables_label_reservation_inflight_timeout_hours' => 'Duración máxima de un vuelo reservado en curso, antes de liberar el avión (horas)',
-    'admin_variables_label_multiplicador_crash' => 'Multiplicador de coste de mantenimiento por accidente (×)',
+    'admin_variables_label_multiplicateur_crash' => 'Multiplicador de coste de mantenimiento por accidente (×)',
     'admin_variables_label_prime_controle_vol' => 'Prima por vuelo de control realizado (€)',
     'admin_variables_update_success' => 'Variables actualizadas con éxito.',
     'admin_variables_save_button' => 'Guardar',
@@ -147,8 +147,6 @@ return [
     'install_step2_btn_back' => '← Volver',
     'install_step2_btn_test' => 'Probar y continuar →',
     'install_step2_btn_testing' => 'Probando conexión...',
-    'install_language_label' => 'Idioma:',
-    'install_title_short' => 'Instalación',
 
     // --- Page : install/step3.php ---
     'install_step3_title' => '⚙️ Configurar tu Compañía Aérea Virtual',
@@ -423,6 +421,10 @@ return [
     // --- Page : my account ---
     'account_title' => 'Mi cuenta',
     'account_success_keyword' => 'éxito',
+    'account_password_mismatch' => 'Las nuevas contraseñas no coinciden.',
+    'account_password_changed' => 'Contraseña modificada con éxito. Vuelva a conectar SimAddon al sitio.',
+    'account_password_wrong' => 'La contraseña actual es incorrecta.',
+    'password_too_short' => 'La contraseña debe tener al menos {min} caracteres.',
     'account_reserved_line_title' => 'Línea regular reservada',
     'account_no_active_reservation' => 'No hay reserva activa.',
     'account_table_line' => 'Línea',
@@ -721,6 +723,7 @@ return [
     'mission_oppng' => 'OP Papúa',
     'mission_vollibre' => 'Vuelo libre',
     'mission_longmoyen' => 'Largo/medio recorrido',
+    'mission_kangourou' => 'Operación Canguro',
     'mission_controle' => 'Vuelo de control',
     'mission_revenue_coefficient' => 'Multiplicador de ingresos: x{coefficient}',
     // Pagina: missions/CARGO
@@ -1290,9 +1293,6 @@ return [
     'admin_flotte_js_prix_vente' => 'Precio de venta: ',
 
     // Explanations for sale modes (JS)
-    'admin_flotte_js_expl_valeur_type' => 'del valor del tipo',
-    'admin_flotte_js_expl_deduction_credit' => 'Deducción crédito pendiente:',
-    'admin_flotte_error_vente_negative' => 'Venta imposible: el saldo pendiente supera el valor de reventa de la aeronave.',
 
     // === DOC SCRIPTS - Common ===
     'doc_back_link' => '← Volver a la documentación',
@@ -1353,9 +1353,9 @@ return [
     'doc_calcul_param_cout_horaire_desc' => 'depende del tipo de aeronave, recuperado a través de la flota.',
     'doc_calcul_etapes_title' => '2. Pasos del cálculo',
     'doc_calcul_coef_note_title' => 'Coeficiente de calificación',
-    'doc_calcul_coef_crash' => 'Accidente o incidente grave (calificación 1 o 2): costo de uso multiplicado por 50 o 100.',
-    'doc_calcul_coef_moyen' => 'Calificación media (3 a 6): costo de uso moderadamente incrementado.',
-    'doc_calcul_coef_bon' => 'Buena calificación (8 a 10): costo de uso reducido (hasta 0,5x).',
+    'doc_calcul_coef_crash' => 'Accidente (calificación 1): sin ingresos, costo de uso × 10 (el seguro paga el 90 %). Incidente grave (calificación 2): costo de uso × 50.',
+    'doc_calcul_coef_moyen' => 'Calificación media (3 a 6): costo de uso incrementado (× 1,8 a × 1,2; calificación 7: × 1).',
+    'doc_calcul_coef_bon' => 'Buena calificación (8 a 10): costo de uso reducido (× 0,8 a × 0,6).',
     'doc_calcul_coef_objectif' => 'Objetivo: incentivar un vuelo limpio.',
     'doc_calcul_majoration_title' => 'Incremento de misión',
     'doc_calcul_majoration_1' => 'Ciertas misiones (puntuales, especiales) se benefician de un coeficiente multiplicador sobre los ingresos.',
@@ -1381,13 +1381,13 @@ return [
     'doc_calcul_exemple_duree' => 'Duración: 2h30 (2,5h)',
     'doc_calcul_exemple_distance' => 'Distancia: 300 nm',
     'doc_calcul_exemple_mission' => 'Misión: "OP FRANCE" (incremento 1,2)',
-    'doc_calcul_exemple_carburant' => 'Combustible: 600 L',
+    'doc_calcul_exemple_carburant' => 'Combustible: 600 kg',
     'doc_calcul_exemple_note' => 'Calificación: 8 (coef calificación: 0,8)',
     'doc_calcul_exemple_cout' => 'Costo horario aeronave: 350 €/h',
     'doc_calcul_exemple_calcul1' => 'Ingresos brutos = 2400 × 5 × 300 × 1,2 / 1000 = 4320 €',
     'doc_calcul_exemple_calcul2' => 'Costo combustible = 600 × 0,88 = 528 €',
     'doc_calcul_exemple_calcul3' => 'Costo aeronave = 350 × 2,5 × 0,8 = 700 €',
-    'doc_calcul_exemple_calcul4' => 'Ingresos netos = 2160 – (528 + 700) = 3092€',
+    'doc_calcul_exemple_calcul4' => 'Ingresos netos = 4320 – (528 + 700) = 3092 €',
     'doc_calcul_fonctions_title' => '4. Funciones principales del script',
     'doc_calcul_fonction_coef' => 'coef_note($note)',
     'doc_calcul_fonction_majoration' => 'getMajorationMission($mission_libelle): recupera el incremento de la misión.',
@@ -2087,7 +2087,7 @@ Costo total mantenimiento: 1.000,00 €
 
     // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
     'doc_importer_etape1_text3' => 'Comprueba el token de sesión de SimAddon',
-    'doc_importer_etape1_text3_suite' => ': debe existir y pertenecer al piloto (callsign). Si no, respuesta HTTP 401 y vuelo rechazado. Un token caducado hace menos de 24 h sigue aceptado, para un vuelo empezado antes de su caducidad.',
+    'doc_importer_etape1_text3_suite' => ': debe existir y pertenecer al piloto (callsign). Si no, respuesta HTTP 401 y vuelo rechazado. Un token caducado hace menos de 24 h sigue aceptado, para un vuelo empezado antes de su caducidad. Cambiar o restablecer la contraseña borra todos los tokens del piloto: SimAddon debe volver a conectarse al sitio.',
     'doc_importer_etape2_text2' => 'Acepta las horas en los formatos que envía Windows según su idioma (14:30, 2:30 PM, 14 h 30, 14.30).',
     'doc_importer_etape3_text5' => 'Códigos de respuesta: vuelo rechazado por un motivo de negocio = HTTP 422 con el motivo; error interno = HTTP 500 con un mensaje genérico (detalle en el log).',
     'doc_importer_etape4_text9' => 'Tiempo de vuelo: si SimAddon envía',

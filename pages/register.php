@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once(__DIR__ . "/../includes/db_connect.php");
+require_once __DIR__ . '/../includes/mot_de_passe.php';
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/menu_guest.php';
 
@@ -33,6 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = t('register_error_email');
     } elseif ($mdp !== $mdp2) {
         $errors[] = t('register_error_password_match');
+    } elseif (mot_de_passe_trop_court($mdp)) {
+        $errors[] = t('password_too_short', ['min' => MOT_DE_PASSE_LONGUEUR_MIN]);
     } else {
         // Si l'utilisateur a saisi un callsign, on vérifie sa validité et unicité
         if ($callsign !== '') {
@@ -140,11 +143,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </label>
 
     <label><?= t('register_password') ?>
-        <input type="password" name="motdepasse" required>
+        <input type="password" name="motdepasse" required minlength="<?= MOT_DE_PASSE_LONGUEUR_MIN ?>">
     </label>
 
     <label><?= t('register_password_confirm') ?>
-        <input type="password" name="motdepasse2" required>
+        <input type="password" name="motdepasse2" required minlength="<?= MOT_DE_PASSE_LONGUEUR_MIN ?>">
     </label>
 
     <button type="submit"><?= t('register_submit') ?></button>
