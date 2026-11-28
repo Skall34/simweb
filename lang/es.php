@@ -2084,5 +2084,21 @@ Costo total mantenimiento: 1.000,00 €
     'doc_expire_reservations_auto1' => 'Ejecutado por CRON; las reservas caducadas aparecen en el informe diario enviado a los administradores.',
     'doc_expire_reservations_auto2' => 'Ambas duraciones se configuran en Administración > Variables.',
     'doc_expire_reservations_cron_example' => 'Ejemplo CRON:',
+
+    // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
+    'doc_importer_etape1_text3' => 'Comprueba el token de sesión de SimAddon',
+    'doc_importer_etape1_text3_suite' => ': debe existir y pertenecer al piloto (callsign). Si no, respuesta HTTP 401 y vuelo rechazado. Un token caducado hace menos de 24 h sigue aceptado, para un vuelo empezado antes de su caducidad.',
+    'doc_importer_etape2_text2' => 'Acepta las horas en los formatos que envía Windows según su idioma (14:30, 2:30 PM, 14 h 30, 14.30).',
+    'doc_importer_etape3_text5' => 'Códigos de respuesta: vuelo rechazado por un motivo de negocio = HTTP 422 con el motivo; error interno = HTTP 500 con un mensaje genérico (detalle en el log).',
+    'doc_importer_etape4_text9' => 'Tiempo de vuelo: si SimAddon envía',
+    'doc_importer_etape4_text9_suite' => '(duración sin las pausas del simulador), se utiliza, siempre que no supere llegada − salida + 2 min; si no, el tiempo de vuelo es llegada − salida.',
+    'doc_importer_etape4_text10' => 'Todas estas escrituras se hacen en una sola transacción: en caso de error, nada queda registrado a medias. Una traza GPS no válida no impide registrar el vuelo.',
+    'doc_assurance_automatisation4' => 'Protegido contra la doble ejecución: se rechazan dos ejecuciones simultáneas y, si el seguro del mes ya se cobró, el script no hace nada. Para cobrar de nuevo a propósito: ejecutar en línea de comandos con',
+    'doc_assurance_automatisation4_suite' => '.',
+    'doc_paiement_automatisation4' => 'Protegido contra la doble ejecución: se rechazan dos ejecuciones simultáneas y un piloto ya pagado en el periodo se omite (ni segundo pago, ni segundo correo).',
+    'doc_assurance_exemple_log' => '2025-07-01 03:00:01 --- Inicio del script de seguro mensual ---
+2025-07-01 03:00:01 Valor total de la flota activa: 12000000
+2025-07-01 03:00:01 Seguro registrado: 10 000,00 € | Seguro mensual — 1% anual sobre la flota activa (24 aviones, valor 12 000 000,00 €)
+2025-07-01 03:00:01 Proceso terminado.',
 ];
 ?>

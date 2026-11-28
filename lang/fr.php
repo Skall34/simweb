@@ -2084,5 +2084,21 @@ Coût total maintenance : 1 000,00 €
     'doc_expire_reservations_auto1' => 'Lancé par CRON ; les réservations expirées figurent dans le rapport quotidien envoyé aux administrateurs.',
     'doc_expire_reservations_auto2' => 'Les deux durées se règlent dans Administration > Variables.',
     'doc_expire_reservations_cron_example' => 'Exemple CRON :',
+
+    // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
+    'doc_importer_etape1_text3' => 'Vérifie le jeton de session SimAddon',
+    'doc_importer_etape1_text3_suite' => ': il doit exister et appartenir au pilote (callsign). Sinon, réponse HTTP 401 et vol refusé. Un jeton expiré depuis moins de 24 h reste accepté, pour un vol commencé avant son expiration.',
+    'doc_importer_etape2_text2' => 'Accepte les heures dans les formats envoyés par Windows selon sa langue (14:30, 2:30 PM, 14 h 30, 14.30).',
+    'doc_importer_etape3_text5' => 'Codes de réponse : vol refusé pour une raison métier = HTTP 422 avec le motif ; erreur interne = HTTP 500 avec un message générique (détail dans le log).',
+    'doc_importer_etape4_text9' => 'Temps de vol : si SimAddon envoie',
+    'doc_importer_etape4_text9_suite' => '(durée sans les pauses du simulateur), elle est utilisée, à condition de ne pas dépasser arrivée − départ + 2 min ; sinon, le temps de vol vaut arrivée − départ.',
+    'doc_importer_etape4_text10' => 'Toutes ces écritures se font dans une seule transaction : en cas d\'erreur, rien n\'est enregistré à moitié. Une trace GPS invalide n\'empêche pas l\'enregistrement du vol.',
+    'doc_assurance_automatisation4' => 'Protégé contre la double exécution : deux lancements simultanés sont refusés, et si l\'assurance du mois est déjà prélevée, le script ne fait rien. Pour prélever à nouveau volontairement : lancer en ligne de commande avec',
+    'doc_assurance_automatisation4_suite' => '.',
+    'doc_paiement_automatisation4' => 'Protégé contre la double exécution : deux lancements simultanés sont refusés, et un pilote déjà payé pour la période est ignoré (ni second versement, ni second mail).',
+    'doc_assurance_exemple_log' => '2025-07-01 03:00:01 --- Démarrage du script d\'assurance mensuelle ---
+2025-07-01 03:00:01 Valeur totale de la flotte active : 12000000
+2025-07-01 03:00:01 Assurance enregistrée : 10 000,00 € | Assurance mensuelle — 1% annuel sur flotte active (24 appareils, valeur 12 000 000,00 €)
+2025-07-01 03:00:01 Traitement terminé.',
 ];
 ?>

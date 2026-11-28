@@ -32,7 +32,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li><?= t('doc_credit_automatisation3') ?></li>
         </ul>
     </section>
-    <div class="text-center" style="margin-top: 38px;">
+    <div class="text-center doc-back">
         <a href="/pages/documentation.php" class="btn"><?= t('doc_back_link') ?></a>
     </div>
 </div>

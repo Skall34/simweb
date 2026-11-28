@@ -55,6 +55,7 @@ try {
             <li><?= t('doc_assurance_automatisation1') ?></li>
             <li><?= t('doc_assurance_automatisation2') ?> <code>taux_assurance</code> <?= t('doc_assurance_automatisation2_suite') ?></li>
             <li><?= t('doc_assurance_automatisation3') ?> <code>assurance_mensuelle.log</code> <?= t('doc_assurance_automatisation3_suite') ?></li>
+            <li><?= t('doc_assurance_automatisation4') ?> <code>--force</code><?= t('doc_assurance_automatisation4_suite') ?></li>
         </ul>
     </section>
     <section>
@@ -63,7 +64,7 @@ try {
 <?= t('doc_assurance_exemple_log') ?>
         </pre>
     </section>
-    <div class="text-center" style="margin-top: 38px;">
+    <div class="text-center doc-back">
         <a href="/pages/documentation.php" class="btn"><?= t('doc_back_link') ?></a>
     </div>
 </div>

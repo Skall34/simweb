@@ -110,6 +110,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li><?= t('doc_paiement_automatisation1') ?></li>
             <li><?= t('doc_paiement_automatisation2') ?> <code>$test_mode</code>).</li>
             <li><?= t('doc_paiement_automatisation3') ?> <code>paiement_salaires.log</code> <?= t('doc_paiement_automatisation3_suite') ?></li>
+            <li><?= t('doc_paiement_automatisation4') ?></li>
         </ul>
     </section>
     <section>
@@ -118,7 +119,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 <?= t('doc_paiement_exemple_log') ?>
         </pre>
     </section>
-    <div class="text-center" style="margin-top: 38px;">
+    <div class="text-center doc-back">
         <a href="/pages/documentation.php" class="btn"><?= t('doc_back_link') ?></a>
     </div>
 </div>

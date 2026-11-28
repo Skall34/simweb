@@ -2598,3 +2598,8 @@ footer {
     font-weight: bold;
     text-decoration: underline;
 }
+
+/* Lien de retour en bas des pages pages/doc_scripts/* */
+.doc-back {
+    margin-top: 38px;
+}

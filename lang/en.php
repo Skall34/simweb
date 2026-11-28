@@ -2079,5 +2079,21 @@ Total maintenance cost: 1,000.00 €
     'doc_expire_reservations_auto1' => 'Run by CRON; expired reservations appear in the daily report sent to administrators.',
     'doc_expire_reservations_auto2' => 'Both durations are set in Administration > Variables.',
     'doc_expire_reservations_cron_example' => 'CRON example:',
+
+    // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
+    'doc_importer_etape1_text3' => 'Checks the SimAddon session token',
+    'doc_importer_etape1_text3_suite' => ': it must exist and belong to the pilot (callsign). Otherwise, HTTP 401 response and the flight is refused. A token expired for less than 24 h is still accepted, for a flight started before it expired.',
+    'doc_importer_etape2_text2' => 'Accepts times in the formats sent by Windows depending on its language (14:30, 2:30 PM, 14 h 30, 14.30).',
+    'doc_importer_etape3_text5' => 'Response codes: flight refused for a business reason = HTTP 422 with the reason; internal error = HTTP 500 with a generic message (details in the log).',
+    'doc_importer_etape4_text9' => 'Flight time: if SimAddon sends',
+    'doc_importer_etape4_text9_suite' => '(duration without simulator pauses), it is used, provided it does not exceed arrival − departure + 2 min; otherwise, flight time is arrival − departure.',
+    'doc_importer_etape4_text10' => 'All these writes are done in a single transaction: on error, nothing is half-recorded. An invalid GPS track does not prevent the flight from being recorded.',
+    'doc_assurance_automatisation4' => 'Protected against double execution: two simultaneous runs are refused, and if this month\'s insurance is already charged, the script does nothing. To charge again on purpose: run from the command line with',
+    'doc_assurance_automatisation4_suite' => '.',
+    'doc_paiement_automatisation4' => 'Protected against double execution: two simultaneous runs are refused, and a pilot already paid for the period is skipped (no second payment, no second mail).',
+    'doc_assurance_exemple_log' => '2025-07-01 03:00:01 --- Starting monthly insurance script ---
+2025-07-01 03:00:01 Total value of the active fleet: 12000000
+2025-07-01 03:00:01 Insurance recorded: 10,000.00 € | Monthly insurance — 1% per year on active fleet (24 aircraft, value 12,000,000.00 €)
+2025-07-01 03:00:01 Processing complete.',
 ];
 ?>

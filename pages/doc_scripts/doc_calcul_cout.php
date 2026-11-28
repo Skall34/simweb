@@ -93,7 +93,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li><code>calculerRevenuNetVol($payload, $temps_vol, $majoration_mission, $carburant, $note, $cout_horaire)</code> : <?= t('doc_calcul_fonction4') ?></li>
         </ul>
     </section>
-    <div class="text-center" style="margin-top: 38px;">
+    <div class="text-center doc-back">
         <a href="/pages/documentation.php" class="btn"><?= t('doc_back_link') ?></a>
     </div>
 </div>
