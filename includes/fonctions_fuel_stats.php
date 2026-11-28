@@ -136,7 +136,8 @@ if (!function_exists('fuel_stats_quartiles')) {
         return [
             'generated_at' => date('c'),
             'units'        => ['fuel' => 'kg', 'distance' => 'NM'],
-            'prix_litre'   => $prixLitre,
+            'prix_kg'      => $prixLitre,
+            'prix_litre'   => $prixLitre, // ancien nom, gardé pour les anciennes versions de fuel-planner
             'fleet_types'  => $fleetOut,
             'global'       => [
                 'nb_vols'        => $totVols,

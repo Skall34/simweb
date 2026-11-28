@@ -138,7 +138,7 @@ function getCoutHoraire($immat) {
  * @param string $temps_vol Durée du vol au format HH:MM:SS
  * @param float $distance Distance en NM
  * @param float $majoration_mission Coefficient de majoration de la mission
- * @param float $carburant Consommation de carburant (en litres)
+ * @param float $carburant Consommation de carburant (en kg, comme SimAddon l'envoie)
  * @param int|string|null $note Note du vol (1 à 10)
  * @param float $cout_horaire Coût horaire de l'appareil
  * @param string|null $immat Immatriculation de l'appareil
@@ -214,7 +214,7 @@ function calculerDetailRevenuVol($payload, $temps_vol, $distance, $majoration_mi
         $revenu_brut = $payload * $prix_kg_fret * $distance * $majoration_mission / 1000;
     }
 
-    // Récupérer dynamiquement le prix du litre d'essence
+    // Prix du carburant au kg (variable historique nommée prix_litre_essence, M-12)
     $prix_litre_essence = 0.88;
     $stmtEssence = $pdo->prepare("SELECT valeur FROM VARIABLES_CONFIG WHERE nom = 'prix_litre_essence'");
     if ($stmtEssence->execute()) {
@@ -267,7 +267,7 @@ function calculerDetailRevenuVol($payload, $temps_vol, $distance, $majoration_mi
  * @param string $temps_vol Durée du vol au format HH:MM:SS
  * @param float $distance Distance en NM
  * @param float $majoration_mission Coefficient de majoration de la mission
- * @param float $carburant Consommation de carburant (en litres)
+ * @param float $carburant Consommation de carburant (en kg, comme SimAddon l'envoie)
  * @param int|string|null $note Note du vol (1 à 10)
  * @param float $cout_horaire Coût horaire de l'appareil
  * @param string $immat Immatriculation de l'appareil

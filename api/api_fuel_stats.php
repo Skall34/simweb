@@ -13,7 +13,7 @@
 
  Réponse JSON :
  {
-   "generated_at": "...", "units": {"fuel":"kg","distance":"NM"}, "prix_litre": 0.88,
+   "generated_at": "...", "units": {"fuel":"kg","distance":"NM"}, "prix_kg": 0.88, "prix_litre": 0.88 (ancien nom, même valeur),
    "fleet_types": [ {"id","label","type","nb_appareils","nb_vols","total_nm",
                      "total_fuel_kg","total_hours","conso_kg_per_nm","conso_kg_per_h"}, ... ],
    "global": { ...mêmes champs... }
@@ -70,7 +70,7 @@ try {
           AND c.fuel_depart > 0
     ")->fetchAll(PDO::FETCH_ASSOC);
 
-    // 3. Prix du litre (affichage d'un coût estimé côté client)
+    // 3. Prix du carburant au kg (variable prix_litre_essence ; affichage d'un coût estimé côté client)
     $prixLitre = null;
     try {
         $st = $pdo->prepare("SELECT valeur FROM VARIABLES_CONFIG WHERE nom = 'prix_litre_essence'");
