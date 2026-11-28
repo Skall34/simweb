@@ -64,6 +64,7 @@ return [
     'admin_variables_label_prix_litre_essence' => 'Price per liter of fuel',
     'admin_variables_label_taux_assurance' => 'Insurance rate (%)',
     'admin_variables_label_reservation_timeout_hours' => 'Reservation validity duration (hours)',
+    'admin_variables_label_reservation_inflight_timeout_hours' => 'Maximum duration of a booked flight in progress, before the aircraft is released (hours)',
     'admin_variables_label_multiplicateur_crash' => 'Crash maintenance cost multiplier (×)',
     'admin_variables_label_prime_controle_vol' => 'Bonus per post-maintenance check flight (€)',
     'admin_variables_update_success' => 'Variables updated successfully.',
@@ -2059,5 +2060,24 @@ Total maintenance cost: 1,000.00 €
     'doc_cleanup_reservations_exemple_log' => '[2025-07-20 14:15:01] === Starting cleanup_orphan_reservations script ===
 [2025-07-20 14:15:01] Reservation #42 completed (pilot: FWA001, aircraft: F-ABCD, flight #1234 from 2025-07-20)
 [2025-07-20 14:15:01] Done - Checked: 3, Cleaned: 1',
+
+    // Script: expire_reservations.php (doc)
+    'documentation_section_scripts_cleanup_reservations' => 'Orphan reservations cleanup',
+    'documentation_section_scripts_expire_reservations' => 'Reservation expiry',
+    'doc_expire_reservations_title' => 'Script: Reservation expiry',
+    'doc_expire_reservations_objectif_title' => 'Purpose',
+    'doc_expire_reservations_objectif_text' => 'This script releases aircraft blocked by a reservation that never completed: a reservation never used, or a flight started but never finished (simulator or SimAddon crash).',
+    'doc_expire_reservations_cas_title' => 'Handled cases',
+    'doc_expire_reservations_cas1' => '"reserved" reservation older than the validity duration set in the variables (24 h by default).',
+    'doc_expire_reservations_cas2' => '"in_flight" reservation whose flight started longer ago than the maximum duration set in the variables (48 h by default).',
+    'doc_expire_reservations_cas_note' => 'If the flight was recorded, the orphan reservations cleanup script marks it "completed" before this deadline.',
+    'doc_expire_reservations_actions_title' => 'Actions performed',
+    'doc_expire_reservations_action1' => 'Sets the reservation to "expired" and records the end date.',
+    'doc_expire_reservations_action2' => 'Releases the aircraft, if it has no other active reservation, by setting',
+    'doc_expire_reservations_action3' => 'Logs the operation in',
+    'doc_expire_reservations_automatisation_title' => 'Automation & usage',
+    'doc_expire_reservations_auto1' => 'Run by CRON; expired reservations appear in the daily report sent to administrators.',
+    'doc_expire_reservations_auto2' => 'Both durations are set in Administration > Variables.',
+    'doc_expire_reservations_cron_example' => 'CRON example:',
 ];
 ?>

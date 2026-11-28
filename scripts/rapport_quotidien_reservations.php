@@ -25,8 +25,8 @@ try {
         LEFT JOIN PILOTES p ON r.pilote_id = p.id
         LEFT JOIN LIGNES_REGULIERES l ON r.ligne_id = l.id
         WHERE r.statut = 'expired' 
-        AND r.date_reservation >= DATE_SUB(?, INTERVAL 2 DAY)
-        AND r.date_reservation < DATE_ADD(?, INTERVAL 1 DAY)
+        AND COALESCE(r.date_fin, r.date_reservation) >= DATE_SUB(?, INTERVAL 2 DAY)
+        AND COALESCE(r.date_fin, r.date_reservation) < DATE_ADD(?, INTERVAL 1 DAY)
         ORDER BY r.date_reservation DESC
     ");
     $stmt->execute([$today, $today]);

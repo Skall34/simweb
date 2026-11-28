@@ -64,6 +64,7 @@ return [
     'admin_variables_label_prix_litre_essence' => "Prix du litre d'essence",
     'admin_variables_label_taux_assurance' => "Taux de l'assurance (%)",
     'admin_variables_label_reservation_timeout_hours' => "Durée de validité d'une réservation (heures)",
+    'admin_variables_label_reservation_inflight_timeout_hours' => "Durée maximale d'un vol réservé en cours, avant libération de l'avion (heures)",
     'admin_variables_label_multiplicateur_crash' => 'Multiplicateur coût maintenance crash (×)',
     'admin_variables_label_prime_controle_vol' => 'Prime par vol de contrôle effectué (€)',
     'admin_variables_update_success' => 'Variables mises à jour avec succès.',
@@ -2064,5 +2065,24 @@ Coût total maintenance : 1 000,00 €
     'doc_cleanup_reservations_exemple_log' => '[2025-07-20 14:15:01] === Début du script cleanup_orphan_reservations ===
 [2025-07-20 14:15:01] Réservation #42 complétée (pilote: FWA001, avion: F-ABCD, vol #1234 du 2025-07-20)
 [2025-07-20 14:15:01] Terminé - Vérifiées: 3, Nettoyées: 1',
+
+    // Script: expire_reservations.php (doc)
+    'documentation_section_scripts_cleanup_reservations' => 'Nettoyage des réservations orphelines',
+    'documentation_section_scripts_expire_reservations' => 'Expiration des réservations',
+    'doc_expire_reservations_title' => 'Script : Expiration des réservations',
+    'doc_expire_reservations_objectif_title' => 'Objectif',
+    'doc_expire_reservations_objectif_text' => 'Ce script libère les avions bloqués par une réservation qui n\'a pas abouti : réservation jamais utilisée, ou vol commencé mais jamais terminé (plantage du simulateur ou de SimAddon).',
+    'doc_expire_reservations_cas_title' => 'Cas traités',
+    'doc_expire_reservations_cas1' => 'Réservation « reserved » plus ancienne que la durée de validité réglée dans les variables (24 h par défaut).',
+    'doc_expire_reservations_cas2' => 'Réservation « in_flight » dont le vol a commencé depuis plus longtemps que la durée maximale réglée dans les variables (48 h par défaut).',
+    'doc_expire_reservations_cas_note' => 'Si le vol a bien été enregistré, le script de nettoyage des réservations orphelines la marque « completed » avant cette échéance.',
+    'doc_expire_reservations_actions_title' => 'Actions effectuées',
+    'doc_expire_reservations_action1' => 'Passe la réservation en « expired » et note la date de fin.',
+    'doc_expire_reservations_action2' => 'Libère l\'avion, s\'il n\'a pas d\'autre réservation active, en mettant',
+    'doc_expire_reservations_action3' => 'Logue l\'opération dans',
+    'doc_expire_reservations_automatisation_title' => 'Automatisation & utilisation',
+    'doc_expire_reservations_auto1' => 'Lancé par CRON ; les réservations expirées figurent dans le rapport quotidien envoyé aux administrateurs.',
+    'doc_expire_reservations_auto2' => 'Les deux durées se règlent dans Administration > Variables.',
+    'doc_expire_reservations_cron_example' => 'Exemple CRON :',
 ];
 ?>

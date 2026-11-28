@@ -58,6 +58,13 @@ $variables = [
         'min' => '1',
         'default' => '24'
     ],
+    'reservation_inflight_timeout_hours' => [
+        'label' => t('admin_variables_label_reservation_inflight_timeout_hours'),
+        'type' => 'number',
+        'step' => '1',
+        'min' => '1',
+        'default' => '48'
+    ],
     'multiplicateur_crash' => [
         'label' => t('admin_variables_label_multiplicateur_crash'),
         'type' => 'number',

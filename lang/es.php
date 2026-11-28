@@ -64,6 +64,7 @@ return [
     'admin_variables_label_prix_litre_essence' => 'Precio por litro de combustible',
     'admin_variables_label_taux_assurance' => 'Tasa de seguro (%)',
     'admin_variables_label_reservation_timeout_hours' => 'Duración de validez de una reserva (horas)',
+    'admin_variables_label_reservation_inflight_timeout_hours' => 'Duración máxima de un vuelo reservado en curso, antes de liberar el avión (horas)',
     'admin_variables_label_multiplicador_crash' => 'Multiplicador de coste de mantenimiento por accidente (×)',
     'admin_variables_label_prime_controle_vol' => 'Prima por vuelo de control realizado (€)',
     'admin_variables_update_success' => 'Variables actualizadas con éxito.',
@@ -2064,5 +2065,24 @@ Costo total mantenimiento: 1.000,00 €
     'doc_cleanup_reservations_exemple_log' => '[2025-07-20 14:15:01] === Inicio del script cleanup_orphan_reservations ===
 [2025-07-20 14:15:01] Reserva #42 completada (piloto: FWA001, avión: F-ABCD, vuelo #1234 del 2025-07-20)
 [2025-07-20 14:15:01] Terminado - Verificadas: 3, Limpiadas: 1',
+
+    // Script: expire_reservations.php (doc)
+    'documentation_section_scripts_cleanup_reservations' => 'Limpieza de reservas huérfanas',
+    'documentation_section_scripts_expire_reservations' => 'Caducidad de las reservas',
+    'doc_expire_reservations_title' => 'Script: Caducidad de las reservas',
+    'doc_expire_reservations_objectif_title' => 'Objetivo',
+    'doc_expire_reservations_objectif_text' => 'Este script libera los aviones bloqueados por una reserva que no llegó a término: reserva nunca utilizada, o vuelo iniciado pero nunca terminado (fallo del simulador o de SimAddon).',
+    'doc_expire_reservations_cas_title' => 'Casos tratados',
+    'doc_expire_reservations_cas1' => 'Reserva «reserved» más antigua que la duración de validez definida en las variables (24 h por defecto).',
+    'doc_expire_reservations_cas2' => 'Reserva «in_flight» cuyo vuelo empezó hace más tiempo que la duración máxima definida en las variables (48 h por defecto).',
+    'doc_expire_reservations_cas_note' => 'Si el vuelo se registró, el script de limpieza de reservas huérfanas la marca «completed» antes de este plazo.',
+    'doc_expire_reservations_actions_title' => 'Acciones realizadas',
+    'doc_expire_reservations_action1' => 'Pasa la reserva a «expired» y anota la fecha de fin.',
+    'doc_expire_reservations_action2' => 'Libera el avión, si no tiene otra reserva activa, poniendo',
+    'doc_expire_reservations_action3' => 'Registra la operación en',
+    'doc_expire_reservations_automatisation_title' => 'Automatización y uso',
+    'doc_expire_reservations_auto1' => 'Ejecutado por CRON; las reservas caducadas aparecen en el informe diario enviado a los administradores.',
+    'doc_expire_reservations_auto2' => 'Ambas duraciones se configuran en Administración > Variables.',
+    'doc_expire_reservations_cron_example' => 'Ejemplo CRON:',
 ];
 ?>

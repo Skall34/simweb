@@ -13,8 +13,8 @@ require_once __DIR__ . '/../includes/menu_logged.php';
             <p><?= t('documentation_section_general_intro') ?></p>
             <p><?= t('documentation_section_general_simulators') ?></p>
             <p><?= t('documentation_section_general_pistes') ?></p>
-            <p><?= t('documentation_section_general_acars') ?> <a href="https://github.com/Skall34/SimAddon/releases" target="_blank" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_link_repo_github') ?></a></p>
-            <p><?= t('documentation_section_general_wiki') ?> <a href="https://github.com/Skall34/SimAddon/wiki" target="_blank" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_link_wiki') ?></a></p>
+            <p><?= t('documentation_section_general_acars') ?> <a href="https://github.com/Skall34/SimAddon/releases" target="_blank" class="doc-link"><?= t('documentation_link_repo_github') ?></a></p>
+            <p><?= t('documentation_section_general_wiki') ?> <a href="https://github.com/Skall34/SimAddon/wiki" target="_blank" class="doc-link"><?= t('documentation_link_wiki') ?></a></p>
             
         </section>
         
@@ -27,7 +27,7 @@ require_once __DIR__ . '/../includes/menu_logged.php';
                         <li><strong><?= t('documentation_section_missions_permanentes') ?></strong> <?= t('documentation_section_missions_permanentes_desc') ?></li>
                         <?= t('documentation_section_missions_coef') ?>
                         <li><strong><?= t('documentation_section_missions_filtre_titre') ?></strong> <?= t('documentation_section_missions_filtre_desc') ?></li>
-                        <li><strong><?= t('documentation_section_missions_saisie_titre') ?></strong> <?= t('documentation_section_missions_saisie_desc') ?> <a href="saisie_manuelle.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('menu_manualentry') ?></a></li>
+                        <li><strong><?= t('documentation_section_missions_saisie_titre') ?></strong> <?= t('documentation_section_missions_saisie_desc') ?> <a href="saisie_manuelle.php" class="doc-link"><?= t('menu_manualentry') ?></a></li>
                         <li><strong><?= t('documentation_section_missions_libre') ?></strong> <?= t('documentation_section_missions_libre_desc') ?></li>
                     </ul>
             </ul>
@@ -90,15 +90,17 @@ require_once __DIR__ . '/../includes/menu_logged.php';
         <section>
             <h2><?= t('documentation_section_scripts_title') ?></h2>
             <ul>
-                <li><a href="doc_scripts/doc_assurance_mensuelle.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_assurance') ?></a></li>
-                <li><a href="doc_scripts/doc_calcul_cout.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_calcul_cout') ?></a></li>
-                <li><a href="doc_scripts/doc_credit_mensualite.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_credit') ?></a></li>
-                <li><a href="doc_scripts/doc_importer_vol.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_importer_vol') ?></a></li>
-                <li><a href="doc_scripts/doc_import_from_acars.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_acars') ?></a></li>
-                <li><a href="doc_scripts/doc_maintenance.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_maintenance') ?></a></li>
-                <li><a href="doc_scripts/doc_paiement_salaires_pilotes.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_salaires') ?></a></li>
-                <li><a href="doc_scripts/doc_promotion_grades_pilotes.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_promotion') ?></a></li>
-                <li><a href="doc_scripts/doc_update_fret.php" style="color:#1a3552;font-weight:bold;text-decoration:underline;"><?= t('documentation_section_scripts_update_fret') ?></a></li>
+                <li><a href="doc_scripts/doc_assurance_mensuelle.php" class="doc-link"><?= t('documentation_section_scripts_assurance') ?></a></li>
+                <li><a href="doc_scripts/doc_calcul_cout.php" class="doc-link"><?= t('documentation_section_scripts_calcul_cout') ?></a></li>
+                <li><a href="doc_scripts/doc_credit_mensualite.php" class="doc-link"><?= t('documentation_section_scripts_credit') ?></a></li>
+                <li><a href="doc_scripts/doc_importer_vol.php" class="doc-link"><?= t('documentation_section_scripts_importer_vol') ?></a></li>
+                <li><a href="doc_scripts/doc_import_from_acars.php" class="doc-link"><?= t('documentation_section_scripts_acars') ?></a></li>
+                <li><a href="doc_scripts/doc_maintenance.php" class="doc-link"><?= t('documentation_section_scripts_maintenance') ?></a></li>
+                <li><a href="doc_scripts/doc_paiement_salaires_pilotes.php" class="doc-link"><?= t('documentation_section_scripts_salaires') ?></a></li>
+                <li><a href="doc_scripts/doc_promotion_grades_pilotes.php" class="doc-link"><?= t('documentation_section_scripts_promotion') ?></a></li>
+                <li><a href="doc_scripts/doc_update_fret.php" class="doc-link"><?= t('documentation_section_scripts_update_fret') ?></a></li>
+                <li><a href="doc_scripts/doc_cleanup_orphan_reservations.php" class="doc-link"><?= t('documentation_section_scripts_cleanup_reservations') ?></a></li>
+                <li><a href="doc_scripts/doc_expire_reservations.php" class="doc-link"><?= t('documentation_section_scripts_expire_reservations') ?></a></li>
             </ul>
         </section>
     </div>
