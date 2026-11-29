@@ -60,6 +60,47 @@ FSUIPC 0x0024 (`startSituation`, string écrite par un autre soft), 0x3123 (swap
 commande write-only), 0x0848 (crash hors piste : pas de distinction directe, `crashed` seul),
 0x0898/0x08C8 (RPM : XP12 n'expose pas de RPM direct, `eng_n1_pct` en % N1 est envoyé à la place).
 
+## Champs disponibles dans X-Plane, non envoyés (inventaire du 29/11/2026)
+
+Vérifiés dans `X-Plane12/Resources/plugins/DataRefs.txt` (XP12). Aucun n'est encore
+dans la trame : à ajouter dans `g_scalars` de `SimBridge.cpp` le jour où un usage est décidé
+(journal de vol, note du vol, anti-triche).
+
+| Thème | DataRef | Ce que ça donne |
+|---|---|---|
+| Feux | `sim/cockpit2/switches/landing_lights_on`, `taxi_light_on`, `beacon_on`, `strobe_lights_on`, `navigation_lights_on` | Interrupteurs 0/1 (atterrissage, roulage, anticollision, strobes, navigation) |
+| Feux (détail) | `sim/cockpit2/switches/landing_lights_switch[16]` | Chaque phare d'atterrissage, avec l'intensité (0..1) |
+| Volets : cran | `sim/cockpit2/controls/flap_handle_request_ratio` + `sim/aircraft/controls/acf_flap_detents` | Position de la manette et nombre de crans : donne « cran 2 sur 4 » |
+| Volets : réel | `sim/cockpit2/controls/flap_system_deploy_ratio` | Sortie réelle du système de volets (`flaps_ratio` lit `flap1_deploy_ratio`, très proche) |
+| Train | `sim/cockpit2/controls/gear_handle_down`, `sim/cockpit2/annunciators/gear_unsafe` | Manette de train (ordre de sortie/rentrée), alarme train non verrouillé |
+| Train : roues | `sim/flightmodel2/gear/on_ground[10]` | Chaque roue au sol (toucher sur une seule roue) |
+| Aérofreins | `sim/cockpit2/controls/speedbrake_ratio` (manette), `sim/flightmodel2/controls/speedbrake_ratio` (surfaces) | Sortie des aérofreins / spoilers |
+| Freins | `sim/cockpit2/controls/parking_brake_ratio`, `left_brake_ratio`, `right_brake_ratio` | Frein de parc, freinage aux pédales |
+| Limites dépassées | `sim/flightmodel/failures/over_vfe`, `over_vle`, `over_vne`, `over_g` | Calculé par X-Plane : trop vite volets sortis, trop vite train sorti, au-delà de Vne, trop de G |
+| Alarmes | `sim/cockpit2/annunciators/master_warning`, `master_caution` | Alarme et alerte générales |
+| Pilote automatique | `sim/cockpit2/autopilot/autopilot_on`, `altitude_dial_ft`, `heading_dial_deg_mag_pilot`, `airspeed_dial_kts` | PA engagé, consignes altitude / cap / vitesse |
+| Cabine | `sim/cockpit2/switches/fasten_seat_belts`, `no_smoking` ; `sim/flightmodel2/misc/door_open_ratio[20]`, `canopy_open_ratio` | Consignes cabine, portes ou verrière ouvertes |
+| Commandes moteur | `sim/cockpit2/engine/actuators/throttle_ratio_all`, `mixture_ratio_all`, `prop_ratio_all` | Manettes gaz, mélange, hélice |
+| Carburant | `sim/flightmodel/weight/m_fuel[9]` (kg) | Carburant par réservoir |
+| Hauteur | `sim/flightmodel/position/y_agl` (m) | Hauteur au-dessus du sol |
+| Météo | `sim/weather/aircraft/wind_speed_kts[13]`, `wind_direction_degt[13]`, `temperature_ambient_deg_c` | Vent et température autour de l'avion |
+| Anti-triche | `sim/time/sim_speed`, `sim/time/ground_speed`, `sim/time/is_in_replay` | Accélération du temps, vitesse sol multipliée, mode replay |
+| Radios | `sim/cockpit2/radios/actuators/com2_frequency_hz_833`, `nav1_frequency_hz` | COM2, NAV1 |
+
+Limites :
+
+1. **Avions complexes** (ToLiss, Zibo, FlyJSim…) : ils ont souvent leurs propres DataRefs
+   pour les interrupteurs de feux et la manette de volets. Les DataRefs standard restent
+   souvent justes, mais pas toujours : vérifier en vol sur plusieurs avions de la flotte
+   avant de s'en servir pour noter un pilote.
+2. **X-Plane seulement** : un pilote en FSUIPC (MSFS) n'a pas ces champs. Équivalent FSUIPC
+   des feux : offset `0x0D0C` (bits). Décider pour chaque nouvel événement s'il doit exister
+   des deux côtés.
+3. **Compatibilité** : un champ ajouté ne casse pas un récepteur plus ancien (champs inconnus
+   ignorés). Il faut recompiler le `.xpl` et le redistribuer aux pilotes X-Plane.
+4. **Parking** : certains indicateurs peuvent valoir n'importe quoi au sol à l'arrêt (comme
+   `alpha`) ; prévoir une garde (en vol, vitesse minimale) pour chaque événement.
+
 ## Exemple de trame
 
 ```json
