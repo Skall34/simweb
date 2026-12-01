@@ -1,0 +1,51 @@
+; Configuration de la batterie Docker locale (valeurs fictives, jamais celles de la prod).
+; run_tests.sh copie ce fichier en config.ini (non versionné) s'il manque.
+
+[database]
+host = db
+name = VA_Database
+user = simweb
+password = simwebpw
+charset = utf8mb4
+
+[company]
+name = Skywings Test
+icao = SKT
+iata = ST
+tagline = Batterie de tests
+
+[contact]
+contact_email = contact@example.invalid
+admin_email = admin@example.invalid
+
+[admin]
+super_admin_callsigns = SKY0707
+base_url = http://localhost:8080
+
+[smtp]
+host = localhost
+port = 25
+secure =
+username =
+password =
+from_email = noreply@example.invalid
+from_name = Skywings Test
+
+[social]
+discord_url =
+website_url =
+forum_url =
+
+[financial]
+currency = EUR
+currency_symbol = €
+currency_position = after
+starting_balance = 0
+
+[system]
+timezone = Europe/Paris
+default_language = fr
+cron_secret_token = jeton-cron-de-test
+
+[debug]
+debug_mode = false

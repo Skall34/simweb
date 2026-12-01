@@ -3,12 +3,48 @@
 # Une fois par clone :  git config core.hooksPath githooks
 # Bypass exceptionnel : git push --no-verify
 cd "$(git rev-parse --show-toplevel)"
+
+# 1. Suites simbridge + lint PHP (toujours)
 if [ -f simbridge/tests/run_all_tests.sh ]; then
     if sh simbridge/tests/run_all_tests.sh; then
-        echo "pre-push : tests OK, push autorise."
+        echo "pre-push : tests simbridge et lint OK."
     else
         echo "pre-push : TESTS EN ECHEC, push annule (git push --no-verify pour forcer)."
         exit 1
     fi
 fi
+
+# 2. Batterie Docker du site, si le push contient du PHP, du SQL, un .ini ou un fichier de docker-test/
+ZERO=0000000000000000000000000000000000000000
+CHANGED=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$ZERO" ] && continue
+    if [ "$remote_sha" = "$ZERO" ]; then
+        base=$(git merge-base "$local_sha" origin/main 2>/dev/null || true)
+    else
+        base=$remote_sha
+    fi
+    if [ -n "$base" ]; then
+        CHANGED="$CHANGED
+$(git diff --name-only "$base" "$local_sha" 2>/dev/null)"
+    else
+        CHANGED="$CHANGED
+docker-test/"
+    fi
+done
+if printf '%s\n' "$CHANGED" | grep -qE '\.(php|sql|ini)$|^docker-test/'; then
+    echo "pre-push : fichiers du site modifies, batterie Docker (docker-test/run_tests.sh)..."
+    if ! docker info >/dev/null 2>&1; then
+        echo "pre-push : Docker n'est pas lance : demarrer Docker Desktop puis relancer le push."
+        exit 1
+    fi
+    if bash docker-test/run_tests.sh >/dev/null 2>&1; then
+        echo "pre-push : $(grep -E '^== Résultat' docker-test/run_last.log)"
+    else
+        echo "pre-push : BATTERIE DOCKER EN ECHEC, push annule. Detail : docker-test/rapport_tests.html"
+        grep -E '^  KO ' docker-test/run_last.log | head -20
+        exit 1
+    fi
+fi
+echo "pre-push : tests OK, push autorise."
 exit 0

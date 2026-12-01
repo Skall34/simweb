@@ -1,0 +1,754 @@
+#!/bin/bash
+# =============================================================================
+# Batterie de non-régression simweb (Docker local, jamais contre la prod)
+# Usage : bash docker-test/run_tests.sh   (démarre docker, prépare les données, lance les tests)
+# Mode d'emploi : docker-test/CAS_DE_TESTS.md. Lancée par githooks/pre-push.
+# =============================================================================
+set -u
+cd "$(dirname "$0")"
+# config.ini local (non versionné) : créé depuis le modèle s'il manque
+[ -f config.ini ] || cp config.ini.example config.ini
+# Rapport HTML (rapport_tests.html) : le script se relance lui-même, sortie copiée dans run_last.log
+if [ -z "${RT_INNER:-}" ]; then
+  T0=$(date +%s)
+  RT_INNER=1 bash "$(basename "$0")" "$@" 2>&1 | tee run_last.log
+  rc=${PIPESTATUS[0]}
+  python rapport_tests.py run_last.log "$T0" || echo "!! rapport HTML non généré"
+  exit $rc
+fi
+BASE="http://localhost:8080"
+PASS=0; FAIL=0
+ok(){ PASS=$((PASS+1)); printf '  OK   %s\n' "$1"; }
+ko(){ FAIL=$((FAIL+1)); printf '  KO   %s\n' "$1"; }
+check_eq(){ if [ "$2" = "$3" ]; then ok "$1"; else ko "$1 | attendu=[$2] obtenu=[$3]"; fi; }
+check_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ok "$1"; else ko "$1 | [$2] absent de: $(printf '%s' "$3" | head -c 200)"; fi; }
+sq(){ docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SET FOREIGN_KEY_CHECKS=0; $1"; }
+
+echo "== 0. Démarrage de l'environnement docker =="
+docker compose up -d >/dev/null 2>&1
+for i in $(seq 1 40); do curl -s -o /dev/null "$BASE/api/api_getMissions.php" && break; sleep 2; done
+curl -s -o /dev/null "$BASE/api/api_getMissions.php" || { echo "!! serveur web injoignable sur $BASE"; exit 1; }
+
+echo "== 1. Préparation des données de test =="
+{ echo "SET FOREIGN_KEY_CHECKS=0;"; cat seed-test.sql; echo "SET FOREIGN_KEY_CHECKS=1;"; } | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
+HASH=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
+sq "UPDATE PILOTES SET password='$HASH' WHERE callsign='TEST01'"
+sq "UPDATE MISSIONS SET types_autorises='Liner' WHERE libelle='Op Liner'"
+sq "UPDATE MISSIONS SET types_autorises='Monomoteur,Bimoteur' WHERE libelle='Taxi'"
+sq "UPDATE MISSIONS SET est_controle=1, types_autorises='*' WHERE libelle='Mission De Contrôle'"
+sq "DELETE FROM MISSIONS WHERE libelle IN ('Mission Jet','Mission Inactive')"
+sq "INSERT INTO MISSIONS (libelle,majoration_mission,Active,est_controle,types_autorises) VALUES ('Mission Jet',1.0,1,0,'Jet'),('Mission Inactive',1.0,0,0,'Liner')"
+sq "INSERT IGNORE INTO FLEET_TYPE (fleet_type,type,cout_horaire,cout_appareil,cout_maintenance) VALUES ('Liner HS','Liner',1,1,1)"
+sq "DELETE FROM FLOTTE WHERE immat IN ('F-TEST5','F-TEST6')"
+sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) SELECT id,'F-TEST5','LFPG','LFPG',0,100,100,0,0,0,0 FROM FLEET_TYPE WHERE fleet_type='Liner HS'"
+sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) VALUES (NULL,'F-TEST6','LFPG','LFPG',0,100,100,0,0,0,1)"
+sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST01')"
+ICAOS=$(sq "SELECT GROUP_CONCAT(ident) FROM (SELECT ident FROM AEROPORTS ORDER BY (ident IN ('LFPG','LFLL','LFBO','LFMN')) DESC, ident LIMIT 4) x")
+IFS=',' read -ra A <<< "$ICAOS"; DEP1=${A[0]}; ARR1=${A[1]}; DEP2=${A[2]}; ARR2=${A[3]}
+echo "   aéroports de test: $DEP1 $ARR1 $DEP2 $ARR2"
+
+echo "== 2. API GET api_getFlotte.php (filtre ?mission=) =="
+immats(){ curl -s "$BASE/api/api_getFlotte.php$1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo ($d&&!empty($d["success"])) ? implode(",", array_column($d["immats"],"immat")) : "ERR:".substr(json_encode($d),0,120);'; }
+ALL="F-TEST1,F-TEST2,F-TEST3,F-TEST4,F-TEST6"
+check_eq "F1 flotte complète (avion inactif F-TEST5 exclu)" "$ALL" "$(immats '')"
+check_eq "F2 ?mission=Op Liner (Liner seul)" "F-TEST3" "$(immats '?mission=Op%20Liner')"
+check_eq "F3 ?mission=Taxi (Monomoteur,Bimoteur)" "F-TEST1,F-TEST2" "$(immats '?mission=Taxi')"
+check_eq "F4 ?mission=Vol Libre (* = tous)" "$ALL" "$(immats '?mission=Vol%20Libre')"
+check_eq "F5 ?mission=Mission Jet (aucun avion habilité -> liste vide)" "" "$(immats '?mission=Mission%20Jet')"
+check_eq "F6 mission inconnue -> aucun filtre" "$ALL" "$(immats '?mission=NimportQuoi')"
+check_eq "F7 ?mission= vide -> aucun filtre" "$ALL" "$(immats '?mission=')"
+ctl=$(curl -s "$BASE/api/api_getFlotte.php" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["immats"] as $i){ if($i["immat"]=="F-TEST2") echo $i["controle_a_faire"]; }')
+check_eq "F8 champ controle_a_faire=1 pour F-TEST2" "1" "$ctl"
+
+echo "== 3. API GET api_getMissions.php (filtre ?type=) =="
+miss(){ curl -s "$BASE/api/api_getMissions.php$1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo ($d&&!empty($d["success"])) ? implode(",", array_column($d["missions"],"libelle")) : "ERR";'; }
+check_eq "M1 toutes les missions actives (Mission Inactive exclue)" "Mission De Contrôle,Mission Jet,Op Liner,Taxi,Vol Libre" "$(miss '')"
+check_eq "M2 ?type=Liner" "Mission De Contrôle,Op Liner,Vol Libre" "$(miss '?type=Liner')"
+check_eq "M3 ?type=Helico" "Mission De Contrôle,Vol Libre" "$(miss '?type=Helico')"
+check_eq "M4 ?type=Bimoteur" "Mission De Contrôle,Taxi,Vol Libre" "$(miss '?type=Bimoteur')"
+
+echo "== 4. API POST api_import_vol_direct.php (validation serveur) =="
+postvol(){ local mission="$1" immat="$2" dep="$3" arr="$4" payload="$5" note="$6"; shift 6
+  # /!\ curl Windows (mingw) convertit l'UTF-8 en latin1 avec --data-urlencode :
+  # on pré-encode la mission en percent-encoding UTF-8 soi-même (comme Uri.EscapeDataString côté C#)
+  local menv; menv=$(php -r 'echo urlencode($argv[1]);' "$mission")
+  curl -s -X POST "$BASE/api/api_import_vol_direct.php" \
+    --data "callsign=TEST01" --data "immatriculation=$immat" \
+    --data "departure_icao=$dep" --data "arrival_icao=$arr" \
+    --data "departure_fuel=500" --data "arrival_fuel=400" \
+    --data "departure_time=2026-06-01T10:00" --data "arrival_time=2026-06-01T11:00" \
+    --data "payload=$payload" --data "note_du_vol=$note" \
+    --data "mission=$menv" --data "session_token=token-test-123" "$@"
+}
+vstatus(){ php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["status"]??"ERR";'; }
+vmsg(){ php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["message"]??"";'; }
+
+r=$(postvol "Vol Libre" F-TEST1 "$DEP1" "$ARR1" 100 8);   check_eq "V1 vol valide (mission *) accepté" "success" "$(printf '%s' "$r" | vstatus)"
+r=$(postvol "Vol Libre" F-TEST1 "$DEP1" "$ARR1" 100 8);   check_in  "V2 doublon rejeté" "doublon" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Op Liner" F-TEST1 "$DEP2" "$ARR2" 200 8);    check_in  "V3 mission Liner sur monomoteur rejetée" "incompatible" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Op Liner" F-TEST3 "$DEP1" "$ARR1" 300 8);    check_eq  "V4 mission Liner sur liner accepté" "success" "$(printf '%s' "$r" | vstatus)"
+code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "callsign=TEST01" --data-urlencode "session_token=token-test-123")
+check_eq "V5 champ requis manquant -> HTTP 400" "400" "$code"
+r=$(postvol "Vol Libre" F-TEST5 "$DEP1" "$ARR2" 400 8);   check_in  "V6 avion inactif rejeté" "inactif" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Vol Libre" F-TEST2 "$DEP1" "$ARR1" 500 8);   check_in  "V7 avion en attente de contrôle + mission normale -> rejet" "mission de contrôle" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Mission De Contrôle" F-TEST2 "$DEP1" "$ARR2" 600 8);                          check_in "V8 vol de contrôle sans stall_ok -> rejet" "décrochage" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Mission De Contrôle" F-TEST2 "$DEP1" "$ARR2" 600 8 --data-urlencode "stall_ok=1"); check_in "V9 bimoteur sans engine_cut_ok -> rejet" "arrêt moteur" "$(printf '%s' "$r" | vmsg)"
+r=$(postvol "Mission De Contrôle" F-TEST2 "$DEP1" "$ARR2" 600 8 --data-urlencode "stall_ok=1" --data-urlencode "engine_cut_ok=1"); check_eq "V10 vol de contrôle complet -> accepté" "success" "$(printf '%s' "$r" | vstatus)"
+check_eq "V11 controle_a_faire remis à 0 en BDD" "0" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST2'")"
+check_eq "V11b status remis à 0 après vol de contrôle" "0" "$(sq "SELECT status FROM FLOTTE WHERE immat='F-TEST2'")"
+etat=$(sq "SELECT etat FROM FLOTTE WHERE immat='F-TEST2'"); if [ "$etat" -gt 0 ] 2>/dev/null; then ok "V11c etat (potentiel) restauré après vol de contrôle (>0, usure du vol déduite ensuite)"; else ko "V11c etat restauré | attendu >0 obtenu=$etat"; fi
+r=$(postvol "Vol Libre" F-TEST2 "$DEP1" "$ARR2" 700 8);   check_eq  "V12 avion à nouveau utilisable en mission normale" "success" "$(printf '%s' "$r" | vstatus)"
+# règle symétrique (commit 5e858b4) : pas de vol de contrôle sur un avion qui n'en attend pas
+sq "UPDATE FLOTTE SET controle_a_faire=0 WHERE immat='F-TEST1'"
+r=$(postvol "Mission De Contrôle" F-TEST1 "$DEP2" "$ARR1" 800 8 --data-urlencode "stall_ok=1"); check_in "V13 vol de contrôle sur monomoteur sans contrôle en attente -> rejet" "n'est pas en attente" "$(printf '%s' "$r" | vmsg)"
+sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST1'"
+r=$(postvol "Mission De Contrôle" F-TEST1 "$DEP2" "$ARR1" 800 8 --data-urlencode "stall_ok=1"); check_eq "V13b vol de contrôle sur monomoteur en attente (engine_cut non requis) accepté" "success" "$(printf '%s' "$r" | vstatus)"
+r=$(postvol "Vol Libre" F-TEST4 "$DEP2" "$ARR2" 900 1);   check_eq  "V14 note=1 (crash) accepté" "success" "$(printf '%s' "$r" | vstatus)"
+check_eq "V15 note=1 -> avion en maintenance crash (status=2)" "2" "$(sq "SELECT status FROM FLOTTE WHERE immat='F-TEST4'")"
+
+echo "== 5. Pages web (login, saisie manuelle, fleet, admin) =="
+CJ=$(mktemp)
+check_eq "W1 GET /login.php -> 200" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/login.php")"
+code=$(curl -s -c "$CJ" -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")
+check_eq "W2 login TEST01/testpw -> 302" "302" "$code"
+page=$(curl -s -b "$CJ" "$BASE/pages/saisie_manuelle.php")
+check_eq "W3 GET saisie_manuelle.php (logué) -> 200" "200" "$(curl -s -b "$CJ" -o /dev/null -w '%{http_code}' "$BASE/pages/saisie_manuelle.php")"
+check_in "W4 la page embarque les data-types (filtre JS avion->missions)" "data-types" "$page"
+sm(){ curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" \
+  --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=$1" \
+  --data-urlencode "departure_icao=$2" --data-urlencode "arrival_icao=$3" \
+  --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" \
+  --data-urlencode "departure_datetime=2026-06-01T10:00" --data-urlencode "arrival_datetime=2026-06-01T11:00" \
+  --data-urlencode "payload=$4" --data-urlencode "note_du_vol=8" --data-urlencode "mission=$5"; }
+r=$(sm F-TEST1 "$DEP2" "$ARR1" 1000 "Op Liner"); check_in "W5 saisie manuelle: mission incompatible -> erreur affichée" "incompatible" "$r"
+r=$(sm F-TEST1 "$DEP1" "$ARR2" 1100 "Vol Libre"); check_in "W6 saisie manuelle: vol valide -> succès" "Vol ajouté avec succès" "$r"
+sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
+r=$(curl -s -b "$CJ" "$BASE/pages/fleet.php");         check_in "W7 fleet.php affiche le badge contrôle à faire" "Contrôle post-maintenance à effectuer" "$r"
+r=$(curl -s -b "$CJ" "$BASE/admin/admin_missions.php"); check_in "W8 admin_missions.php affiche les cases types_autorises" "types_autorises" "$r"
+
+echo "== 6. Pistes & surfaces (table PISTES, SURFACES, API, admin) =="
+check_eq "P1 nb de pistes (28491 - 3 doublons dedup par migration 012)" "28488" "$(sq "SELECT COUNT(*) FROM PISTES")"
+check_eq "P2 nb de codes surface" "9" "$(sq "SELECT COUNT(*) FROM SURFACES")"
+check_eq "P3 nb de surfaces distinctes en base (9 codes, NULL exclu par DISTINCT)" "9" "$(sq "SELECT COUNT(DISTINCT surface) FROM PISTES")"
+check_eq "P4 surface FK valide (hors SURFACES)" "0" "$(sq "SELECT COUNT(*) FROM PISTES p LEFT JOIN SURFACES s ON s.code=p.surface WHERE p.surface IS NOT NULL AND s.code IS NULL")"
+check_eq "P4b plus de colonne surface_code (migration 012)" "0" "$(sq "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='PISTES' AND COLUMN_NAME='surface_code'")"
+check_eq "P4c unicite designation par aeroport" "0" "$(sq "SELECT COUNT(*) FROM (SELECT aeroport_ident, designation FROM PISTES WHERE designation IS NOT NULL GROUP BY 1,2 HAVING COUNT(*)>1) x")"
+check_eq "P5 AA00 = 1 piste 2-20 / 198 m / TURF" "2-20|198|TURF" "$(sq "SELECT CONCAT(designation,'|',longueur_m,'|',surface) FROM PISTES WHERE aeroport_ident='AA00'")"
+check_eq "P6 AA06 = 2 pistes" "2" "$(sq "SELECT COUNT(*) FROM PISTES WHERE aeroport_ident='AA06'")"
+check_eq "P7 FK cascade : pas de piste orpheline" "0" "$(sq "SELECT COUNT(*) FROM PISTES p LEFT JOIN AEROPORTS a ON a.ident=p.aeroport_ident WHERE a.ident IS NULL")"
+api=$(curl -s "$BASE/api/api_getAirports.php")
+check_in "P8 api_getAirports expose pistes[]" '"pistes"' "$api"
+check_in "P9 api_getAirports retrocompat SimAddon (Longueur_de_piste en m)" '"Longueur_de_piste"' "$api"
+aa00pistes=$(printf '%s' "$api" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["aeroports"] as $a){ if($a["ident"]==="AA00"){ echo is_string($a["pistes"]) ? $a["pistes"] : json_encode($a["pistes"]); } }')
+check_in "P10 AA00 pistes=[2-20,198m,TURF]" '"longueur_m":198' "$aa00pistes"
+aa00legacy=$(printf '%s' "$api" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["aeroports"] as $a){ if($a["ident"]==="AA00"){ echo $a["Longueur_de_piste"] ?? ""; } }')
+check_eq "P10b AA00 Longueur_de_piste legacy = 198 (mètres, sans conversion ft)" "198" "$aa00legacy"
+check_eq "P11 admin_surfaces.php -> 200" "200" "$(curl -s -b "$CJ" -o /dev/null -w '%{http_code}' "$BASE/admin/admin_surfaces.php")"
+r=$(curl -s -b "$CJ" "$BASE/admin/admin_surfaces.php"); check_in "P12 admin_surfaces affiche 9 codes" "Codes de surface" "$r"
+r=$(curl -s -b "$CJ" -X POST "$BASE/admin/admin_aeroport.php" --data-urlencode "action=rechercher" --data-urlencode "ident=AA06")
+check_in "P13 admin_aeroport AA06 affiche le select surfaces" 'name="pistes[' "$r"
+check_in "P14 select surfaces alimente par SURFACES (libelle seul, value=code)" 'value="UNK">Inconnu</option>' "$r"
+rm -f "$CJ"
+
+echo "== 7. Script maintenance : status=0 dès la sortie (sélectionnable ACARS) =="
+# F-TEST3 entre en maintenance (usure), F-TEST2 simulé en attente de contrôle, F-TEST4 reset
+sq "UPDATE FLOTTE SET status=1, etat=0, compteur_immo=1, controle_a_faire=0 WHERE immat='F-TEST3'"
+sq "UPDATE FLOTTE SET status=0, etat=0, compteur_immo=0, controle_a_faire=1 WHERE immat='F-TEST2'"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0, controle_a_faire=0 WHERE immat='F-TEST4'"
+# NB: sous Git Bash, /var/... serait manglé en C:/... -> on passe par sh -c 'cd ...'
+timeout 60 docker exec -e SIMWEB_MAIL_SUMMARY=0 simweb-web-test sh -c 'cd /var/www/html && php scripts/maintenance.php' >/dev/null 2>&1
+check_eq "M1 sortie maintenance usure -> status=0 (sélectionnable ACARS)" "0" "$(sq "SELECT status FROM FLOTTE WHERE immat='F-TEST3'")"
+check_eq "M2 sortie maintenance usure -> controle_a_faire=1" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST3'")"
+check_eq "M3 sortie maintenance usure -> etat=0 (potentiel non restauré)" "0" "$(sq "SELECT etat FROM FLOTTE WHERE immat='F-TEST3'")"
+# Garde-fou : un 2e passage ne doit pas remettre en maintenance un avion en attente de contrôle (etat=0)
+timeout 60 docker exec -e SIMWEB_MAIL_SUMMARY=0 simweb-web-test sh -c 'cd /var/www/html && php scripts/maintenance.php' >/dev/null 2>&1
+check_eq "M4 garde-fou boucle : F-TEST2 (controle_a_faire=1, etat=0) reste status=0" "0" "$(sq "SELECT status FROM FLOTTE WHERE immat='F-TEST2'")"
+check_eq "M5 garde-fou boucle : F-TEST2 toujours controle_a_faire=1" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST2'")"
+check_eq "M6 garde-fou boucle : F-TEST3 toujours controle_a_faire=1" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST3'")"
+fl=$(immats '')
+check_in "M7 F-TEST3 présent dans api_getFlotte (sélectionnable ACARS)" "F-TEST3" "$fl"
+
+echo "== 8. Sécurité : paramètre lang et échappement (rapport_grades) =="
+not_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ko "$1 | [$2] présent"; else ok "$1"; fi; }
+CL=$(mktemp); CA=$(mktemp)
+r=$(curl -s "$BASE/index.php?lang=../api/api_getMissions"); not_in "S1 ?lang=../ n'inclut pas un autre fichier PHP" '"missions"' "$r"
+check_in "S1b repli sur le français" '<html lang="fr">' "$r"
+XSS='fr"><script>alert(1)</script>'
+r=$(curl -s -c "$CL" -G "$BASE/index.php" --data-urlencode "lang=$XSS"); not_in "S2 ?lang= non réinjecté dans le HTML" '<script>alert(1)' "$r"
+r=$(curl -s -b "$CL" "$BASE/index.php"); not_in "S3 valeur invalide non gardée en session" '<script>alert(1)' "$r"
+# session empoisonnée avant le correctif : doit être nettoyée (inclusion et affichage)
+docker exec simweb-web-test sh -c 'printf "%s" "lang|s:22:\"../api/api_getMissions\";" > /tmp/sess_audits4a && printf "%s" "lang|s:29:\"fr\"><script>alert(1)</script>\";" > /tmp/sess_audits4b && chown www-data /tmp/sess_audits4a /tmp/sess_audits4b'
+r=$(curl -s -H "Cookie: PHPSESSID=audits4a" "$BASE/index.php"); not_in "S4a ancienne session piégée : pas d'inclusion" '"missions"' "$r"
+r=$(curl -s -H "Cookie: PHPSESSID=audits4b" "$BASE/index.php"); not_in "S4b ancienne session piégée : pas de XSS" '<script>alert(1)' "$r"
+code=$(curl -s -o /dev/null -w '%{http_code}' -g "$BASE/index.php?lang[]=fr"); check_eq "S5 ?lang[]=fr (tableau) -> 200" "200" "$code"
+for l in en es fr; do r=$(curl -s -b "$CL" -c "$CL" "$BASE/index.php?lang=$l"); check_in "S6 lang=$l accepté" "<html lang=\"$l\">" "$r"; done
+curl -s -b "$CL" -c "$CL" -o /dev/null "$BASE/index.php?lang=en"; r=$(curl -s -b "$CL" "$BASE/pages/about.php"); check_in "S7 langue conservée d'une page à l'autre" '<html lang="en">' "$r"
+r=$(curl -s -b "$CL" -c "$CL" "$BASE/index.php?lang=zz"); check_in "S7b langue inconnue : on garde la langue en cours" '<html lang="en">' "$r"
+sq "DELETE FROM PILOTES WHERE callsign='SKY9998'"
+# insertion directe : passer par register.php enverrait un mail à l'admin
+NOM8='"><b id=xss8>'
+sq "INSERT INTO PILOTES (callsign,password,prenom,nom,email,admin,grade_id,revenus,actif) VALUES ('SKY9998','x','$NOM8','Test','xss8@example.invalid',0,1,0,1)"
+check_eq "S8 pilote de test créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9998'")"
+curl -s -c "$CA" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+r=$(curl -s -b "$CA" "$BASE/pages/rapport_grades.php")
+check_in "S9 rapport_grades liste le pilote" 'data-callsign="sky9998"' "$r"
+not_in "S9b nom du pilote échappé dans rapport_grades" '"><b id=xss8>' "$r"
+check_in "S9c attribut data-nom normal inchangé" 'data-nom="jean test"' "$r"
+sq "DELETE FROM PILOTES WHERE callsign='SKY9998'"
+rm -f "$CL" "$CA"
+
+echo "== 9. Photo d'avion : réduction automatique et messages (admin_fleet_image) =="
+# Images fabriquées dans le conteneur (GD), puis copiées pour les envois HTTP
+docker exec simweb-web-test sh -c 'rm -rf /tmp/img && mkdir -p /tmp/img'
+docker exec simweb-web-test php -r '
+mt_srand(7);
+$i = imagecreatetruecolor(4000, 3000);
+for ($k = 0; $k < 150000; $k++) { imagesetpixel($i, mt_rand(0, 3999), mt_rand(0, 2999), mt_rand(0, 0xFFFFFF)); }
+imagejpeg($i, "/tmp/img/gros.jpg", 60);
+$p = imagecreatetruecolor(800, 600); imagesavealpha($p, true); imagealphablending($p, false);
+imagefill($p, 0, 0, imagecolorallocatealpha($p, 0, 0, 0, 127)); imagepng($p, "/tmp/img/transp.png");
+imagegif(imagecreatetruecolor(300, 200), "/tmp/img/a.gif");
+if (function_exists("imagewebp")) { imagewebp(imagecreatetruecolor(300, 200), "/tmp/img/a.webp"); }
+$s = imagecreatetruecolor(400, 300); imagejpeg($s, "/tmp/img/petit.jpg", 90);
+file_put_contents("/tmp/img/faux.jpg", "<?php echo 1; ?>");
+file_put_contents("/tmp/img/doc.txt", "texte");'
+U=$(docker exec simweb-web-test php -r '
+require "/var/www/html/includes/image_avion.php";
+foreach (["gros.jpg", "transp.png", "a.gif", "a.webp", "petit.jpg", "faux.jpg"] as $f) {
+    $d = "/tmp/img/out_" . $f . ".jpg";
+    $c = image_avion_enregistrer("/tmp/img/" . $f, $d);
+    $s = @getimagesize($d);
+    $blanc = "";
+    if ($f === "transp.png" && $s) { $im = imagecreatefromjpeg($d); $rgb = imagecolorat($im, 10, 10); $blanc = (($rgb >> 16) & 255) > 240 && ($rgb & 255) > 240 ? ":blanc" : ":pasblanc"; }
+    echo $f . "=" . $c . ($s ? ":" . max($s[0], $s[1]) . ":" . $s[2] . ":" . (filesize($d) <= 250 * 1024 ? "leger" : "lourd") : ":aucun") . $blanc . " ";
+}
+echo "lourd=" . image_avion_enregistrer("/tmp/img/gros.jpg", "/tmp/img/out_lourd.jpg", 1000) . (file_exists("/tmp/img/out_lourd.jpg") ? ":fichier" : ":aucun") . " ";
+echo "dossier=" . image_avion_enregistrer("/tmp/img/petit.jpg", "/tmp/img/absent/x.jpg") . (glob("/tmp/img/absent*") ? ":reste" : ":propre") . " ";
+echo "tmp=" . (glob("/tmp/img/*.tmp") ? "reste" : "propre");
+')
+check_eq "P0 image de test entre 250 Ko et 2 Mo" "1" "$(docker exec simweb-web-test sh -c 's=$(stat -c %s /tmp/img/gros.jpg); [ $s -gt 256000 ] && [ $s -lt 2000000 ] && echo 1')"
+check_in "P1 gros JPEG 4000x3000 -> réduit (1600 px max), JPEG, <= 250 Ko" "gros.jpg=ok:1600:2:leger" "$U"
+check_in "P2 PNG transparent -> JPEG à fond blanc" "transp.png=ok:800:2:leger:blanc" "$U"
+check_in "P3 GIF accepté -> JPEG" "a.gif=ok:300:2:leger" "$U"
+if [ "$(docker exec simweb-web-test php -r 'echo function_exists("imagecreatefromwebp") ? 1 : 0;')" = 1 ]; then check_in "P4 WEBP accepté -> JPEG" "a.webp=ok:300:2:leger" "$U"; else check_in "P4 WEBP sans support GD -> refus propre (format)" "a.webp=format:aucun" "$U"; fi
+check_in "P5 petit JPEG accepté" "petit.jpg=ok:400:2:leger" "$U"
+check_in "P6 faux JPEG (contenu PHP) refusé, rien écrit" "faux.jpg=format:aucun" "$U"
+check_in "P7 impossible sous la limite -> trop_lourd, rien écrit" "lourd=trop_lourd:aucun" "$U"
+check_in "P8 écriture impossible -> ecriture, pas de reste" "dossier=ecriture:propre" "$U"
+check_in "P9 aucun fichier .tmp laissé" "tmp=propre" "$U"
+
+IMG=$(mktemp -d)
+for f in gros.jpg transp.png faux.jpg doc.txt; do docker cp "simweb-web-test:/tmp/img/$f" "$IMG/$f" >/dev/null; done
+head -c 3000000 /dev/urandom > "$IMG/3mo.jpg"
+head -c 10000000 /dev/urandom > "$IMG/10mo.jpg"
+CI=$(mktemp)
+curl -s -c "$CI" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+FLEETDIR=/var/www/html/assets/images/fleet
+docker exec simweb-web-test sh -c "rm -f $FLEETDIR/F-TEST1.jpg $FLEETDIR/F-TEST2.jpg"
+up(){ curl -s -b "$CI" -o /dev/null -w '%{http_code} %{redirect_url}' -F "immat=$1" -F "image=@$2" "$BASE/scripts/admin_fleet_image.php"; }
+r=$(up F-TEST1 "$IMG/gros.jpg"); check_in "P10 envoi gros JPEG -> retour fleet.php?immat=F-TEST1&img=ok" "302 $BASE/pages/fleet.php?immat=F-TEST1&img=ok" "$r"
+check_eq "P11 fichier enregistré sous F-TEST1.jpg, <= 250 Ko" "1" "$(docker exec simweb-web-test sh -c "[ -f $FLEETDIR/F-TEST1.jpg ] && [ \$(stat -c %s $FLEETDIR/F-TEST1.jpg) -le 256000 ] && echo 1")"
+r=$(up F-TEST2 "$IMG/transp.png"); check_in "P12 envoi PNG -> img=ok, enregistré en .jpg" "img=ok" "$r"
+check_eq "P12b F-TEST2.jpg existe, pas de F-TEST2.png" "1" "$(docker exec simweb-web-test sh -c "[ -f $FLEETDIR/F-TEST2.jpg ] && [ ! -e $FLEETDIR/F-TEST2.png ] && echo 1")"
+r=$(up F-TEST1 "$IMG/faux.jpg"); check_in "P13 faux JPEG -> img=format" "img=format" "$r"
+r=$(up F-TEST1 "$IMG/doc.txt"); check_in "P14 fichier .txt -> img=format" "img=format" "$r"
+r=$(up "" "$IMG/gros.jpg"); check_in "P15 sans immat -> img=invalide" "img=invalide" "$r"
+r=$(curl -s -b "$CI" -o /dev/null -w '%{redirect_url}' -F "immat=F-TEST1" "$BASE/scripts/admin_fleet_image.php"); check_in "P16 sans fichier -> img=invalide" "img=invalide" "$r"
+r=$(curl -s -b "$CI" -o /dev/null -w '%{redirect_url}' "$BASE/scripts/admin_fleet_image.php"); check_in "P17 GET -> img=invalide" "img=invalide" "$r"
+r=$(up F-TEST1 "$IMG/3mo.jpg"); check_in "P18 plus gros que upload_max_filesize -> img=trop_gros, immat gardée" "immat=F-TEST1&img=trop_gros" "$r"
+r=$(curl -s -b "$CI" -w '%{redirect_url}' -F "immat=F-TEST1" -F "image=@$IMG/10mo.jpg" "$BASE/scripts/admin_fleet_image.php"); check_in "P19 plus gros que post_max_size -> retour fleet.php?img=trop_gros (redirection ou page de renvoi)" "fleet.php?img=trop_gros" "$r"
+r=$(curl -s -w '%{redirect_url}' -F "immat=F-TEST1" -F "image=@$IMG/10mo.jpg" "$BASE/scripts/admin_fleet_image.php"); check_in "P19b idem sans connexion (rien enregistré, la page flotte reste protégée)" "fleet.php?img=trop_gros" "$r"
+r=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -F "immat=F-TEST1" -F "image=@$IMG/gros.jpg" "$BASE/scripts/admin_fleet_image.php"); check_in "P20 sans connexion -> renvoyé à l'accueil" "302 $BASE/index.php" "$r"
+docker exec simweb-web-test sh -c "rm -f $FLEETDIR/F-TEST1.jpg"
+sq "UPDATE PILOTES SET admin=0 WHERE callsign='TEST01'"
+r=$(up F-TEST1 "$IMG/gros.jpg"); check_in "P20b pilote connecté non admin -> refusé" "302 $BASE/index.php" "$r"
+sq "UPDATE PILOTES SET admin=1 WHERE callsign='TEST01'"
+check_eq "P20c rien enregistré pour un non-admin" "0" "$(docker exec simweb-web-test sh -c "ls $FLEETDIR/F-TEST1.jpg 2>/dev/null | wc -l")"
+r=$(curl -s -b "$CI" "$BASE/pages/fleet.php?immat=F-TEST1&img=ok"); check_in "P21 message de succès affiché" "Image enregistrée." "$r"
+check_in "P21b anti-cache sur l'image après envoi" "'?v=' + Date.now()" "$r"
+check_in "P21c formats acceptés dans le formulaire" 'accept=".jpg,.jpeg,.png,.gif,.webp"' "$r"
+r=$(curl -s -b "$CI" "$BASE/pages/fleet.php?img=trop_gros"); check_in "P22 message trop gros avec la limite du serveur" "limite : $(docker exec simweb-web-test php -r 'echo ini_get("upload_max_filesize");')" "$r"
+r=$(curl -s -b "$CI" -G "$BASE/pages/fleet.php" --data-urlencode 'img=<script>x</script>'); not_in "P23 code inconnu : rien d'affiché ni de réinjecté" "<script>x</script>" "$r"
+not_in "P23b pas de bloc message pour un code inconnu" 'class="message-error"' "$r"
+L=$(docker exec simweb-web-test php -r '
+$codes = ["ok","trop_gros","format","dimensions","gd","trop_lourd","ecriture","envoi","invalide"];
+foreach (["fr","en","es"] as $l) { ob_start(); $a = include "/var/www/html/lang/$l.php"; ob_end_clean(); $m = 0; foreach ($codes as $c) { if (empty($a["fleet_img_$c"])) $m++; } echo "$l:$m "; }')
+check_eq "P24 9 messages présents en fr, en, es" "fr:0 en:0 es:0 " "$L"
+docker exec simweb-web-test sh -c "rm -f $FLEETDIR/F-TEST1.jpg $FLEETDIR/F-TEST2.jpg; rm -rf /tmp/img"
+rm -rf "$IMG" "$CI"
+
+echo "== 10. API carburant api_fuel_stats.php (unité kg, erreur SQL masquée) =="
+sq "DELETE c FROM CARNET_DE_VOL_GENERAL c JOIN FLOTTE f ON f.id=c.appareil_id WHERE f.immat='F-TESTF'"
+sq "DELETE FROM FLOTTE WHERE immat='F-TESTF'"; sq "DELETE FROM FLEET_TYPE WHERE fleet_type='Fuel Test'"
+sq "INSERT INTO FLEET_TYPE (fleet_type,type,cout_horaire,cout_appareil,cout_maintenance) VALUES ('Fuel Test','Liner',1,1,1)"
+sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) SELECT id,'F-TESTF','$DEP1','$DEP1',0,100,100,0,0,0,1 FROM FLEET_TYPE WHERE fleet_type='Fuel Test'"
+PID=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'"); AID=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TESTF'")
+for a in 0 0 0 1; do sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE(),$PID,$AID,'$DEP1','$ARR1',500,400,'10:00','11:00','01:00:00',$a)"; done
+FS=$(curl -s "$BASE/api/api_fuel_stats.php")
+ft(){ printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["fleet_types"] as $f){ if($f["label"]=="Fuel Test"){ echo $f[$argv[1]]; } }' "$1"; }
+check_eq "U1 unité annoncée : kg" "kg" "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["units"]["fuel"];')"
+not_in "U2 plus aucun champ en litres" "_l_per_" "$FS"
+not_in "U2b plus de total_fuel_l" '"total_fuel_l"' "$FS"
+check_eq "U3 vol annulé écarté (3 vols)" "3" "$(ft nb_vols)"
+check_eq "U4 total_fuel_kg = 3 x 100" "300" "$(ft total_fuel_kg)"
+check_eq "U5 conso_kg_per_h = 100" "100" "$(ft conso_kg_per_h)"
+NM=$(ft total_nm); CNM=$(ft conso_kg_per_nm)
+check_eq "U6 conso_kg_per_nm = total_fuel_kg / total_nm" "$(php -r "echo round(300/$NM,4);")" "$CNM"
+check_in "U7 global en kg" '"conso_kg_per_nm"' "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo json_encode($d["global"]);')"
+check_eq "U7b prix_kg présent, égal à prix_litre (ancien nom gardé)" "ok" "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (array_key_exists("prix_kg",$d) && $d["prix_kg"]===$d["prix_litre"]) ? "ok" : "ko";')"
+sq "RENAME TABLE CARNET_DE_VOL_GENERAL TO CARNET_TMP_TEST"
+ERR=$(curl -s -w ' HTTP%{http_code}' "$BASE/api/api_fuel_stats.php")
+sq "RENAME TABLE CARNET_TMP_TEST TO CARNET_DE_VOL_GENERAL"
+check_in "U8 erreur SQL : HTTP 500 et message générique" '"Erreur lors du calcul des statistiques carburant."} HTTP500' "$ERR"
+not_in "U8b ni nom de table ni détail SQL" "CARNET" "$ERR"
+not_in "U8c pas de SQLSTATE" "SQLSTATE" "$ERR"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE appareil_id=$AID"; sq "DELETE FROM FLOTTE WHERE id=$AID"; sq "DELETE FROM FLEET_TYPE WHERE fleet_type='Fuel Test'"
+
+echo "== 11. Authentification des API d'écriture SimAddon (G-05, G-06) =="
+# Deuxième pilote et jetons : TEST02 (token-test-456), jeton expiré dans le délai de grâce, jeton expiré hors délai
+sq "DELETE FROM simaddon_tokens WHERE token IN ('token-test-456','token-grace','token-perime')"
+sq "DELETE FROM PILOTES WHERE callsign='TEST02'"
+sq "INSERT INTO PILOTES (callsign, grade_id, password, prenom, nom, email, admin, actif) VALUES ('TEST02',1,'x','Paul','Test','test2@localhost.local',0,1)"
+PID2=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST02'")
+sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PID2,'token-test-456',NULL), ($PID,'token-grace',NOW() - INTERVAL 2 HOUR), ($PID,'token-perime',NOW() - INTERVAL 30 HOUR)"
+nbvols(){ sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID"; }
+# vol complet avec un jeton donné ; renvoie "code_http corps"
+volauth(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" \
+    --data "callsign=${2:-TEST01}" --data "immatriculation=F-TEST1" \
+    --data "departure_icao=$ARR2" --data "arrival_icao=$DEP2" \
+    --data "departure_fuel=$3" --data "arrival_fuel=400" \
+    --data "departure_time=2026-06-02T10:00" --data "arrival_time=2026-06-02T11:00" \
+    --data "payload=0" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=$1"; }
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100 WHERE immat='F-TEST1'"
+N0=$(nbvols)
+r=$(volauth "jeton-bidon" TEST01 501);   check_in "A1 import, jeton inconnu -> HTTP 401" "HTTP401" "$r"
+check_in "A1b message explicite (reconnexion)" "reconnectez-vous" "$r"
+r=$(volauth "token-test-456" TEST01 502); check_in "A2 import, jeton d'un autre pilote -> HTTP 401" "HTTP401" "$r"
+r=$(volauth "token-perime" TEST01 503);   check_in "A3 import, jeton expiré depuis 30 h -> HTTP 401" "HTTP401" "$r"
+check_eq "A4 aucun vol créé par A1 à A3" "$N0" "$(nbvols)"
+r=$(volauth "token-grace" TEST01 504);    check_in "A5 import, jeton expiré depuis 2 h (délai de grâce) -> accepté" '"status":"success"' "$r"
+r=$(volauth "token-test-123" TEST01 505); check_in "A6 import, bon jeton -> accepté" '"status":"success"' "$r"
+check_eq "A6b deux vols créés (A5, A6)" "$((N0+2))" "$(nbvols)"
+# api_update_status
+st(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_update_status.php" --data "callsign=TEST01" --data "plane=F-TEST1" \
+    --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" --data "flying=1" --data "latitude=45.5" --data "longitude=4.5" "$@"; }
+r=$(st);                                   check_in "A7 statut sans jeton -> HTTP 401" "HTTP401" "$r"
+check_eq "A7b aucune ligne Live_FLIGHTS créée" "0" "$(sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='TEST01'")"
+r=$(st --data "session_token=token-test-456"); check_in "A8 statut, jeton d'un autre pilote -> HTTP 401" "HTTP401" "$r"
+r=$(st --data "session_token=token-test-123"); check_in "A9 statut, bon jeton -> succès" '"status":"success"' "$r"
+check_eq "A9b ligne Live_FLIGHTS créée" "1" "$(sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='TEST01'")"
+sq "DELETE FROM Live_FLIGHTS WHERE Callsign='TEST01'"
+sq "UPDATE FLOTTE SET en_vol=0 WHERE immat='F-TEST1'"
+# réservations : une pour TEST01 (F-TEST3), une pour TEST02 (F-TEST4)
+sq "DELETE FROM RESERVATIONS WHERE pilote_id IN ($PID,$PID2)"
+sq "INSERT INTO RESERVATIONS (ligne_id,pilote_id,immat,statut) VALUES (99001,$PID,'F-TEST3','reserved'),(99002,$PID2,'F-TEST4','reserved')"
+RID2=$(sq "SELECT id FROM RESERVATIONS WHERE pilote_id=$PID2")
+resa(){ local api=$1; shift; curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/$api.php" "$@"; }
+code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/api_complete_reservation.php?callsign=TEST01&debug=1")
+check_eq "A10 complete_reservation en GET -> HTTP 405" "405" "$code"
+code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/api_consume_reservation.php?callsign=TEST01")
+check_eq "A10b consume_reservation en GET -> HTTP 405" "405" "$code"
+r=$(resa api_consume_reservation --data "callsign=TEST01" --data "immat=F-TEST3"); check_in "A11 consume sans jeton -> HTTP 401" "HTTP401" "$r"
+check_eq "A11b réservation toujours 'reserved'" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE pilote_id=$PID")"
+r=$(resa api_consume_reservation --data "callsign=TEST01" --data "reservation_id=$RID2" --data "session_token=token-test-123"); check_in "A12 consume de la réservation d'un autre pilote -> rien" '"consumed":false' "$r"
+check_eq "A12b réservation de TEST02 intacte" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID2")"
+r=$(resa api_consume_reservation --data "callsign=TEST01" --data "immat=F-TEST3" --data "session_token=token-test-123" --data "departureIcao=$DEP1"); check_in "A13 consume avec bon jeton (format SimAddon 6.1.1) -> consommée" '"consumed":true' "$r"
+check_eq "A13b statut in_flight" "in_flight" "$(sq "SELECT statut FROM RESERVATIONS WHERE pilote_id=$PID")"
+r=$(resa api_complete_reservation --data "callsign=TEST01" --data "immat=F-TEST3" --data "session_token=token-test-456"); check_in "A14 complete avec le jeton d'un autre pilote -> HTTP 401" "HTTP401" "$r"
+r=$(resa api_complete_reservation --data "callsign=TEST01" --data "pilote_id=$PID2" --data "session_token=token-test-123"); check_in "A15 pilote_id reçu ignoré : clôt la réservation de TEST01" '"completed":true' "$r"
+check_eq "A15b réservation de TEST01 terminée" "completed" "$(sq "SELECT statut FROM RESERVATIONS WHERE pilote_id=$PID")"
+check_eq "A15c réservation de TEST02 intacte" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID2")"
+r=$(resa api_complete_reservation --data "callsign=TEST01" --data "session_token=token-test-123" --data "debug=1"); not_in "A16 plus de mode debug (pas de trace)" '"trace"' "$r"
+check_eq "A17 jeton absent des logs" "0" "$(docker exec simweb-web-test sh -c "grep -rl 'token-test-123' /var/www/html/scripts/logs /var/www/html/logs 2>/dev/null | wc -l")"
+sq "DELETE FROM RESERVATIONS WHERE pilote_id IN ($PID,$PID2)"
+sq "DELETE FROM simaddon_tokens WHERE token IN ('token-test-456','token-grace','token-perime')"
+sq "DELETE FROM PILOTES WHERE callsign='TEST02'"
+
+echo "== 12. Temps de vol sans les pauses (flight_time_seconds, facultatif) =="
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100 WHERE immat='F-TEST1'"
+# volt <fuel_dep> <heure_dep> <heure_arr> [champs curl en plus] ; affiche le temps_vol enregistré
+volt(){ local f=$1 d=$2 a=$3; shift 3
+  curl -s -o /dev/null -X POST "$BASE/api/api_import_vol_direct.php" \
+    --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR2" \
+    --data "departure_fuel=$f" --data "arrival_fuel=300" --data "departure_time=$d" --data "arrival_time=$a" \
+    --data "payload=0" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=token-test-123" "$@"
+  sq "SELECT temps_vol FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID AND fuel_depart=$f ORDER BY id DESC LIMIT 1"; }
+check_eq "T1 sans le champ (SimAddon 6.1.1) : arrivée - départ" "01:00:00" "$(volt 601 10:00 11:00)"
+check_eq "T2 durée sans pause 3000 s -> 00:50:00" "00:50:00" "$(volt 602 10:00 11:00 --data flight_time_seconds=3000)"
+check_eq "T3 durée plus grande que les heures (+2 min tolérées) -> 01:01:40" "01:01:40" "$(volt 603 10:00 11:00 --data flight_time_seconds=3700)"
+check_eq "T4 durée absurde (99999 s) ignorée" "01:00:00" "$(volt 604 10:00 11:00 --data flight_time_seconds=99999)"
+check_eq "T5 valeur non numérique ignorée" "01:00:00" "$(volt 605 10:00 11:00 --data flight_time_seconds=abc)"
+check_eq "T6 zéro ou négatif ignoré" "01:00:00" "$(volt 606 10:00 11:00 --data flight_time_seconds=-50)"
+check_eq "T7 vol de nuit 23:30 -> 00:30 avec 3500 s" "00:58:20" "$(volt 607 23:30 00:30 --data flight_time_seconds=3500)"
+check_eq "T8 vol de nuit sans le champ" "01:00:00" "$(volt 608 23:30 00:30)"
+check_eq "T9 décimales arrondies (2999.6 s)" "00:50:00" "$(volt 609 10:00 11:00 --data flight_time_seconds=2999.6)"
+
+echo "== 13. Import : formats d'heure, rejet en HTTP 422, transaction (M-01, M-02, S-01) =="
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100 WHERE immat='F-TEST1'"
+# volh <fuel_dep> <heure_dep> <heure_arr> [payload] [arrival_fuel] ; affiche "HTTPcode corps"
+volh(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" \
+    --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+    --data "departure_fuel=$1" --data "arrival_fuel=${5:-300}" --data-urlencode "departure_time=$2" --data-urlencode "arrival_time=$3" \
+    --data "payload=${4:-0}" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=token-test-123"; }
+lastv(){ sq "SELECT CONCAT(heure_depart,' ',heure_arrivee,' ',temps_vol) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID AND fuel_depart=$1 ORDER BY id DESC LIMIT 1"; }
+r=$(volh 701 "2:30 PM" "3:45 PM");    check_in "H1 heure en-US (2:30 PM) acceptée" "HTTP200" "$r"; check_eq "H1b enregistrée en 24 h" "14:30:00 15:45:00 01:15:00" "$(lastv 701)"
+r=$(volh 702 "14 h 30" "15 h 30");    check_in "H2 heure fr-CA (14 h 30) acceptée" "HTTP200" "$r"; check_eq "H2b enregistrée" "14:30:00 15:30:00 01:00:00" "$(lastv 702)"
+r=$(volh 703 "14.30" "16.00");        check_in "H3 heure fi-FI (14.30) acceptée" "HTTP200" "$r"; check_eq "H3b enregistrée" "14:30:00 16:00:00 01:30:00" "$(lastv 703)"
+r=$(volh 704 "11:50 PM" "12:20 AM");  check_eq "H4 vol de nuit en AM/PM" "23:50:00 00:20:00 00:30:00" "$(lastv 704)"
+r=$(volh 705 "14:30" "15:30");        check_eq "H5 format habituel inchangé" "14:30:00 15:30:00 01:00:00" "$(lastv 705)"
+FRET0=$(sq "SELECT fret FROM AEROPORTS WHERE ident='$DEP1'")
+N0=$(nbvols)
+r=$(volh 706 "n'importe quoi" "15:30" 50); check_in "H6 heure illisible -> HTTP 422" "HTTP422" "$r"; check_in "H6b motif explicite" "illisible" "$r"
+check_eq "H6c fret de départ inchangé (avant : déplacé puis erreur 500)" "$FRET0" "$(sq "SELECT fret FROM AEROPORTS WHERE ident='$DEP1'")"
+check_eq "H6d aucun vol créé" "$N0" "$(nbvols)"
+r=$(volh 705 "14:30" "15:30");        check_in "R1 doublon -> HTTP 422 (SimAddon 6.1.1 affiche le refus)" "HTTP422" "$r"; check_in "R1b motif doublon" "doublon" "$r"
+# M-01 : une erreur SQL après l'ajout au carnet annule tout (déclencheur qui refuse la mise à jour de la flotte)
+sq "DROP TRIGGER IF EXISTS t_test_echec"
+printf '%s
+' "DELIMITER //" "CREATE TRIGGER t_test_echec BEFORE UPDATE ON FLOTTE FOR EACH ROW BEGIN IF NEW.fuel_restant = 4242 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'echec de test'; END IF; END//" | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
+check_eq "X0 déclencheur de test en place" "1" "$(sq "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_NAME='t_test_echec'")"
+FRET0=$(sq "SELECT fret FROM AEROPORTS WHERE ident='$DEP1'"); FRETA=$(sq "SELECT fret FROM AEROPORTS WHERE ident='$ARR1'")
+N0=$(nbvols); REC0=$(sq "SELECT COUNT(*) FROM finances_recettes")
+r=$(volh 9999 "10:00" "11:00" 50 4242); sq "DROP TRIGGER IF EXISTS t_test_echec"
+check_in "X1 erreur en cours d'import -> HTTP 500" "HTTP500" "$r"
+not_in "X1b pas de détail SQL renvoyé" "echec de test" "$r"
+check_eq "X2 aucun vol au carnet" "$N0" "$(nbvols)"
+check_eq "X3 fret du départ restauré" "$FRET0" "$(sq "SELECT fret FROM AEROPORTS WHERE ident='$DEP1'")"
+check_eq "X4 fret de l'arrivée restauré" "$FRETA" "$(sq "SELECT fret FROM AEROPORTS WHERE ident='$ARR1'")"
+check_eq "X5 aucune recette" "$REC0" "$(sq "SELECT COUNT(*) FROM finances_recettes")"
+r=$(volh 9999 "10:00" "11:00" 50 4242); check_in "X6 renvoi du même vol ensuite accepté (pas de doublon fantôme)" "HTTP200" "$r"
+
+echo "== 14. Crons financiers : pas de double exécution (M-04) =="
+cli(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php "/var/www/html/scripts/$1" "${@:2}" 2>&1; }
+nbass(){ sq "SELECT COUNT(*) FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"; }
+sq "DELETE FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"
+cli assurance_mensuelle.php >/dev/null
+check_eq "C1 1er lancement de l'assurance : 1 prélèvement" "1" "$(nbass)"
+out=$(cli assurance_mensuelle.php)
+check_eq "C2 2e lancement le même mois : rien de plus" "1" "$(nbass)"
+check_in "C2b message clair" "déjà prélevée" "$out"
+cli assurance_mensuelle.php --force >/dev/null
+check_eq "C3 --force : prélèvement volontaire" "2" "$(nbass)"
+# exécution simultanée : une autre connexion tient le verrou pendant 8 s
+docker exec simweb-db-test mariadb -uroot -prootpw -e "SELECT GET_LOCK('skywings_cron_assurance_mensuelle',0), SLEEP(8)" >/dev/null 2>&1 &
+LOCKPID=$!
+for i in $(seq 1 20); do [ "$(sq "SELECT IS_USED_LOCK('skywings_cron_assurance_mensuelle') IS NOT NULL")" = "1" ] && break; sleep 0.3; done
+out=$(cli assurance_mensuelle.php --force)
+check_in "C4 lancement pendant une autre exécution : arrêt" "Déjà en cours" "$out"
+check_eq "C4b aucun prélèvement en plus" "2" "$(nbass)"
+wait $LOCKPID 2>/dev/null
+sq "DELETE FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"
+# salaires : un vol de 2 h le mois dernier pour TEST01
+sq "UPDATE PILOTES SET actif=1 WHERE id=$PID"
+PERIODE=$(sq "SELECT DATE_FORMAT(CURDATE(),'%Y-%m-01')")          # date de versement (convention historique)
+MOISVOL=$(sq "SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH,'%Y-%m-01')")  # mois payé
+sq "DELETE FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement IN ('$PERIODE','$MOISVOL')"
+# incident 01/12/2026 : le salaire du mois précédent, versé le 1er du mois payé, ne doit pas bloquer
+sq "INSERT INTO SALAIRES (id_pilote,date_de_paiement,montant) VALUES ($PID,'$MOISVOL',1.00)"
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES ('$MOISVOL' + INTERVAL 3 DAY,$PID,(SELECT id FROM FLOTTE WHERE immat='F-TEST1'),'$DEP1','$ARR1',500,400,'10:00','12:00','02:00:00',0)"
+REV0=$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")
+MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/paiement_salaires_pilotes.php >/dev/null 2>&1
+check_eq "C5 1er paiement des salaires : 1 salaire pour la période" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$PERIODE'")"
+REV1=$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")
+out=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/paiement_salaires_pilotes.php 2>&1)
+check_eq "C6 2e lancement : toujours 1 salaire" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$PERIODE'")"
+check_eq "C6b revenus du pilote non augmentés une 2e fois" "$REV1" "$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")"
+check_in "C6c message clair" "déjà versé" "$out"
+if [ "$REV1" != "$REV0" ]; then ok "C7 le 1er paiement a bien augmenté les revenus ($REV0 -> $REV1)"; else ko "C7 revenus inchangés au 1er paiement ($REV0)"; fi
+check_eq "C8 salaire du mois précédent intact (pas pris pour celui-ci)" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$MOISVOL'")"
+sq "DELETE FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement IN ('$PERIODE','$MOISVOL')"
+
+echo "== 15. G-11 droits super-admin, G-09 formulaires venant d'un autre site =="
+sq "DELETE FROM PILOTES WHERE callsign IN ('SKY0707','TSTADM','TSTPIL')"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY0707',1,'$HASH','Super','Admin','sup@example.invalid',1,1),('TSTADM',1,'$HASH','Simple','Admin','adm@example.invalid',1,1),('TSTPIL',1,'$HASH','Pilote','Normal','pil@example.invalid',0,1)"
+SUPID=$(sq "SELECT id FROM PILOTES WHERE callsign='SKY0707'")
+ADMID=$(sq "SELECT id FROM PILOTES WHERE callsign='TSTADM'")
+PILID=$(sq "SELECT id FROM PILOTES WHERE callsign='TSTPIL'")
+CS=$(mktemp); CD=$(mktemp)
+curl -s -c "$CS" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY0707" --data-urlencode "password=testpw"
+curl -s -c "$CD" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTADM" --data-urlencode "password=testpw"
+code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/admin/admin_config.php")
+check_eq "G1 admin simple : admin_config refusé (redirection)" "302 $BASE/index.php" "$code"
+r=$(curl -s -b "$CS" "$BASE/admin/admin_config.php")
+check_in "G2 super-admin : admin_config affiché" "<form" "$r"
+code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code}' -X POST "$BASE/admin/admin_config.php" --data-urlencode "download_backup=1")
+check_eq "G3 admin simple : sauvegarde de config.ini refusée" "302" "$code"
+upd(){ curl -s -b "$1" -o /dev/null -X POST "$BASE/admin/admin_gestion_pilotes.php" --data-urlencode "pilote_id=$2" --data-urlencode "update=1" --data-urlencode "prenom=$3" --data-urlencode "nom=Modifie" --data-urlencode "email=$4" --data-urlencode "grade_id=1" ${5:+--data-urlencode "actif=1"} ${6:+--data-urlencode "admin=1"}; }
+upd "$CD" "$SUPID" "Pirate" "pirate@example.invalid" ""
+check_eq "G4 admin simple : e-mail du super-admin inchangé" "sup@example.invalid" "$(sq "SELECT email FROM PILOTES WHERE id=$SUPID")"
+check_eq "G4b admin simple : droits admin du super-admin conservés" "1" "$(sq "SELECT admin FROM PILOTES WHERE id=$SUPID")"
+check_eq "G4c admin simple : super-admin toujours actif" "1" "$(sq "SELECT actif FROM PILOTES WHERE id=$SUPID")"
+check_eq "G4d admin simple : prénom du super-admin modifiable" "Pirate" "$(sq "SELECT prenom FROM PILOTES WHERE id=$SUPID")"
+r=$(curl -s -b "$CD" -X POST "$BASE/admin/admin_gestion_pilotes.php" --data-urlencode "pilote_id=$SUPID")
+check_in "G5 champ e-mail grisé pour un super-admin" 'value="sup@example.invalid" disabled' "$r"
+upd "$CD" "$PILID" "Pilote" "pil2@example.invalid" "1"
+check_eq "G6 admin simple : e-mail d'un pilote normal modifiable" "pil2@example.invalid" "$(sq "SELECT email FROM PILOTES WHERE id=$PILID")"
+upd "$CS" "$ADMID" "Simple" "adm2@example.invalid" "1" "1"
+check_eq "G7 super-admin : e-mail d'un admin modifiable" "adm2@example.invalid" "$(sq "SELECT email FROM PILOTES WHERE id=$ADMID")"
+upd "$CS" "$SUPID" "Super" "sup2@example.invalid" "1" "1"
+check_eq "G8 super-admin : son propre e-mail modifiable" "sup2@example.invalid" "$(sq "SELECT email FROM PILOTES WHERE id=$SUPID")"
+
+# G-09 : fonction de comparaison
+gk(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/garde_origine.php"; $a=json_decode($argv[1],true); echo garde_origine_ok($a[0],$a[1],$a[2]) ? "oui" : "non";' "$1"; }
+check_eq "O1 même site (Origin)" "oui" "$(gk '["https://skywings.example","","skywings.example"]')"
+check_eq "O2 autre site (Origin)" "non" "$(gk '["https://evil.example","","skywings.example"]')"
+check_eq "O3 Origin null" "non" "$(gk '["null","","skywings.example"]')"
+check_eq "O4 Referer d'un autre site, sans Origin" "non" "$(gk '[null,"https://evil.example/x.html","skywings.example"]')"
+check_eq "O5 Referer du site, sans Origin" "oui" "$(gk '[null,"https://skywings.example/admin/a.php?x=1","skywings.example"]')"
+check_eq "O6 ni Origin ni Referer : accepté" "oui" "$(gk '[null,"","skywings.example"]')"
+check_eq "O7 port explicite identique" "oui" "$(gk '["http://localhost:8080","","localhost:8080"]')"
+check_eq "O8 port différent" "non" "$(gk '["http://localhost:9090","","localhost:8080"]')"
+check_eq "O9 port par défaut :443 contre Host sans port" "oui" "$(gk '["https://skywings.example:443","","skywings.example"]')"
+check_eq "O10 casse différente" "oui" "$(gk '["https://SkyWings.Example","","skywings.example"]')"
+check_eq "O11 sous-domaine piège" "non" "$(gk '["https://skywings.example.evil.example","","skywings.example"]')"
+
+# G-09 : en situation (session réelle)
+code=$(curl -s -b "$CS" -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/admin/admin_gestion_pilotes.php" --data-urlencode "pilote_id=$PILID")
+check_eq "O12 POST admin depuis un autre site : 403" "403" "$code"
+code=$(curl -s -b "$CS" -o /dev/null -w '%{http_code}' -H "Origin: $BASE" -X POST "$BASE/admin/admin_gestion_pilotes.php" --data-urlencode "pilote_id=$PILID")
+check_eq "O13 POST admin depuis le site : 200" "200" "$code"
+code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code}' -H "Referer: https://evil.example/" -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=999999")
+check_eq "O14 POST pilote (mon_compte) depuis un autre site : 403" "403" "$code"
+code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code}' -H "Referer: $BASE/pages/mon_compte.php" -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=999999")
+check_eq "O15 POST pilote depuis le site : 200" "200" "$code"
+code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" "$BASE/pages/mon_compte.php")
+check_eq "O16 GET depuis un autre site non bloqué (simple lien)" "200" "$code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/login.php" --data-urlencode "callsign=TSTADM" --data-urlencode "password=testpw")
+if [ "$code" != "403" ]; then ok "O17 login.php non concerné ($code)"; else ko "O17 login.php bloqué"; fi
+
+# G-09 : actions de admin_flotte en POST seulement
+FID=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TEST4'")
+sq "UPDATE FLOTTE SET en_vol=1, reservee=1, controle_a_faire=1, status=1 WHERE id=$FID"
+curl -s -b "$CS" -o /dev/null "$BASE/admin/admin_flotte.php?action=liberer&id=$FID"
+check_eq "O18 liberer par lien GET : sans effet" "1 1" "$(sq "SELECT CONCAT(en_vol,' ',reservee) FROM FLOTTE WHERE id=$FID")"
+curl -s -b "$CS" -o /dev/null "$BASE/admin/admin_flotte.php?action=controle_ok&id=$FID"
+check_eq "O19 controle_ok par lien GET : sans effet" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE id=$FID")"
+curl -s -b "$CS" -o /dev/null -H "Origin: https://evil.example" -X POST "$BASE/admin/admin_flotte.php" --data-urlencode "action=liberer" --data-urlencode "id=$FID"
+check_eq "O20 liberer en POST depuis un autre site : sans effet" "1 1" "$(sq "SELECT CONCAT(en_vol,' ',reservee) FROM FLOTTE WHERE id=$FID")"
+curl -s -b "$CS" -o /dev/null -H "Origin: $BASE" -X POST "$BASE/admin/admin_flotte.php" --data-urlencode "action=liberer" --data-urlencode "id=$FID"
+check_eq "O21 liberer en POST depuis le site : avion libéré" "0 0" "$(sq "SELECT CONCAT(en_vol,' ',reservee) FROM FLOTTE WHERE id=$FID")"
+curl -s -b "$CS" -o /dev/null -H "Origin: $BASE" -X POST "$BASE/admin/admin_flotte.php" --data-urlencode "action=controle_ok" --data-urlencode "id=$FID"
+check_eq "O22 controle_ok en POST depuis le site : contrôle validé" "0 0" "$(sq "SELECT CONCAT(controle_a_faire,' ',status) FROM FLOTTE WHERE id=$FID")"
+r=$(curl -s -b "$CS" "$BASE/admin/admin_flotte.php")
+check_in "O23 page flotte : formulaire caché d'action" 'id="actionAvionForm"' "$r"
+not_in "O23b plus de lien GET liberer" '?action=liberer' "$r"
+sq "UPDATE FLOTTE SET en_vol=0, reservee=0, controle_a_faire=0, status=0 WHERE id=$FID"
+sq "DELETE FROM PILOTES WHERE callsign IN ('SKY0707','TSTADM','TSTPIL')"
+rm -f "$CS" "$CD"
+
+echo "== 16. M-13 expiration des réservations in_flight, doc du script =="
+sq "DELETE FROM RESERVATIONS WHERE ligne_id BETWEEN 99100 AND 99199"
+sq "DELETE FROM VARIABLES_CONFIG WHERE nom='reservation_inflight_timeout_hours'"
+sq "UPDATE FLOTTE SET reservee=1 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3','F-TEST4')"
+# R1 reserved ancienne, R2 reserved récente, R3 in_flight 60 h, R4 in_flight réservée il y a 70 h mais partie il y a 10 h,
+# R5 in_flight sans date_debut (70 h), R6 in_flight 60 h sur un avion qui a aussi une réservation récente
+sq "INSERT INTO RESERVATIONS (ligne_id,pilote_id,immat,statut,date_reservation,date_debut) VALUES
+ (99101,$PID,'F-TEST1','reserved', NOW() - INTERVAL 40 HOUR, NULL),
+ (99102,$PID,'F-TEST2','reserved', NOW() - INTERVAL 2 HOUR, NULL),
+ (99103,$PID,'F-TEST3','in_flight',NOW() - INTERVAL 61 HOUR, NOW() - INTERVAL 60 HOUR),
+ (99104,$PID2,NULL,'in_flight',NOW() - INTERVAL 70 HOUR, NOW() - INTERVAL 10 HOUR),
+ (99105,$PID2,NULL,'in_flight',NOW() - INTERVAL 70 HOUR, NULL),
+ (99106,$PID2,'F-TEST4','in_flight',NOW() - INTERVAL 61 HOUR, NOW() - INTERVAL 60 HOUR),
+ (99107,$PID,'F-TEST4','reserved', NOW() - INTERVAL 1 HOUR, NULL)"
+st(){ sq "SELECT statut FROM RESERVATIONS WHERE ligne_id=$1"; }
+rv(){ sq "SELECT reservee FROM FLOTTE WHERE immat='$1'"; }
+out=$(cli expire_reservations.php)
+check_in "R0 script exécuté (seuil in_flight affiché)" "in_flight:" "$out"
+check_eq "R1 reserved de 40 h : expirée" "expired" "$(st 99101)"
+check_eq "R1b son avion libéré" "0" "$(rv F-TEST1)"
+check_eq "R2 reserved de 2 h : intacte" "reserved" "$(st 99102)"
+check_eq "R2b son avion toujours réservé" "1" "$(rv F-TEST2)"
+check_eq "R3 in_flight partie il y a 60 h : expirée" "expired" "$(st 99103)"
+check_eq "R3b son avion libéré" "0" "$(rv F-TEST3)"
+check_eq "R3c date de fin notée" "1" "$(sq "SELECT date_fin IS NOT NULL AND date_fin >= NOW() - INTERVAL 5 MINUTE FROM RESERVATIONS WHERE ligne_id=99103")"
+check_eq "R4 in_flight partie il y a 10 h (réservée il y a 70 h) : intacte" "in_flight" "$(st 99104)"
+check_eq "R5 in_flight sans date de départ, réservée il y a 70 h : expirée" "expired" "$(st 99105)"
+check_eq "R6 in_flight de 60 h : expirée" "expired" "$(st 99106)"
+check_eq "R6b avion gardé : autre réservation active dessus" "1" "$(rv F-TEST4)"
+check_eq "R6c l'autre réservation intacte" "reserved" "$(st 99107)"
+n=$(sq "SELECT COUNT(*) FROM RESERVATIONS WHERE statut='expired' AND ligne_id BETWEEN 99100 AND 99199 AND COALESCE(date_fin, date_reservation) >= DATE_SUB(CURDATE(), INTERVAL 2 DAY) AND COALESCE(date_fin, date_reservation) < DATE_ADD(CURDATE(), INTERVAL 1 DAY)")
+check_eq "R7 rapport quotidien : les 4 expirées dans la fenêtre (R5 réservée il y a 70 h comprise)" "4" "$n"
+out=$(cli expire_reservations.php)
+check_in "R8 second passage : rien de plus" "Expired 0 reservations" "$out"
+# Durée réglable
+sq "UPDATE RESERVATIONS SET statut='in_flight', date_fin=NULL WHERE ligne_id=99103"
+sq "INSERT INTO VARIABLES_CONFIG (nom,valeur) VALUES ('reservation_inflight_timeout_hours','72')"
+cli expire_reservations.php >/dev/null
+check_eq "R9 durée réglée à 72 h : in_flight de 60 h gardée" "in_flight" "$(st 99103)"
+sq "UPDATE VARIABLES_CONFIG SET valeur='0' WHERE nom='reservation_inflight_timeout_hours'"
+cli expire_reservations.php >/dev/null
+check_eq "R10 valeur 0 invalide : retour à 48 h" "expired" "$(st 99103)"
+sq "DELETE FROM VARIABLES_CONFIG WHERE nom='reservation_inflight_timeout_hours'"
+# Pages
+sq "DELETE FROM PILOTES WHERE callsign='TSTAD2'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TSTAD2',1,'$HASH','Admin','Deux','ad2@example.invalid',1,1)"
+CA=$(mktemp)
+curl -s -c "$CA" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTAD2" --data-urlencode "password=testpw"
+r=$(curl -s -b "$CA" "$BASE/admin/admin_variables.php")
+check_in "R11 admin Variables : champ de la durée in_flight" 'name="reservation_inflight_timeout_hours" step="1" value="48"' "$r"
+check_in "R11c admin Variables : prix du carburant au kg (M-12)" "Prix du carburant (€ par kg)" "$r"
+check_eq "R11b variable créée avec 48 par défaut" "48" "$(sq "SELECT valeur FROM VARIABLES_CONFIG WHERE nom='reservation_inflight_timeout_hours'")"
+r=$(curl -s -b "$CA" "$BASE/pages/documentation.php")
+check_in "R12 documentation : lien vers l'expiration des réservations" 'doc_scripts/doc_expire_reservations.php' "$r"
+check_in "R12b documentation : lien vers le nettoyage des orphelines" 'doc_scripts/doc_cleanup_orphan_reservations.php' "$r"
+not_in "R12c documentation : plus de style inline sur les liens" 'text-decoration:underline;"' "$r"
+for lg in fr en es; do
+  r=$(curl -s -b "$CA" "$BASE/pages/doc_scripts/doc_expire_reservations.php?lang=$lg")
+  check_in "R13 page doc expiration ($lg) : texte traduit" "reservation_inflight_timeout_hours</code>" "$r"
+  not_in "R13b page doc expiration ($lg) : aucune clé brute" "doc_expire_reservations_" "$r"
+done
+curl -s -b "$CA" -o /dev/null "$BASE/pages/doc_scripts/doc_expire_reservations.php?lang=fr"
+sq "DELETE FROM RESERVATIONS WHERE ligne_id BETWEEN 99100 AND 99199"
+sq "UPDATE FLOTTE SET reservee=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3','F-TEST4')"
+sq "DELETE FROM PILOTES WHERE callsign='TSTAD2'"
+rm -f "$CA"
+
+echo "== 17. Documentation du site à jour (import, crons) =="
+sq "DELETE FROM PILOTES WHERE callsign='TSTAD3'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TSTAD3',1,'$HASH','Doc','Lecteur','ad3@example.invalid',0,1)"
+CL=$(mktemp)
+curl -s -c "$CL" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTAD3" --data-urlencode "password=testpw"
+for lg in fr en es; do
+  r=$(curl -s -b "$CL" -c "$CL" "$BASE/pages/doc_scripts/doc_importer_vol.php?lang=$lg")
+  check_in "D1 doc import ($lg) : jeton documenté" "<code>session_token</code>" "$r"
+  check_in "D2 doc import ($lg) : pauses documentées" "<code>flight_time_seconds</code>" "$r"
+  check_in "D3 doc import ($lg) : codes HTTP 422 / 401" "422" "$r"
+  not_in "D4 doc import ($lg) : aucune clé brute" "doc_importer_" "$r"
+  r=$(curl -s -b "$CL" -c "$CL" "$BASE/pages/doc_scripts/doc_assurance_mensuelle.php?lang=$lg")
+  check_in "D5 doc assurance ($lg) : double exécution documentée" "<code>--force</code>" "$r"
+  not_in "D5b doc assurance ($lg) : aucune clé brute" "doc_assurance_" "$r"
+  r=$(curl -s -b "$CL" -c "$CL" "$BASE/pages/doc_scripts/doc_paiement_salaires_pilotes.php?lang=$lg")
+  not_in "D6 doc salaires ($lg) : aucune clé brute" "doc_paiement_" "$r"
+done
+check_in "D6b doc salaires (es) : double exécution documentée" "doble ejecución" "$r"
+r=$(curl -s -b "$CL" -c "$CL" "$BASE/pages/doc_scripts/doc_update_fret.php?lang=fr")
+check_in "D7 lien retour en classe CSS" 'class="text-center doc-back"' "$r"
+not_in "D7b plus de style inline sur le lien retour" 'style="margin-top: 38px;"' "$r"
+lgchk(){ r=$(curl -s -b "$CL" -c "$CL" "$BASE/pages/doc_scripts/$1?lang=$2"); check_in "D8 $1 ($2) : texte dans la bonne langue" "$3" "$r"; }
+lgchk doc_importer_vol.php fr "Vérifie le jeton de session SimAddon"
+lgchk doc_importer_vol.php en "Checks the SimAddon session token"
+lgchk doc_importer_vol.php es "Comprueba el token de sesión de SimAddon"
+lgchk doc_expire_reservations.php fr "Script : Expiration des réservations"
+lgchk doc_expire_reservations.php en "Script: Reservation expiry"
+lgchk doc_expire_reservations.php es "Script: Caducidad de las reservas"
+lgchk doc_paiement_salaires_pilotes.php en "a pilot already paid for the period is skipped"
+sq "DELETE FROM PILOTES WHERE callsign='TSTAD3'"
+rm -f "$CL"
+
+echo "== 18. Comptes (G-13 à G-15), doc du calcul, langues, CSS =="
+sq "DELETE FROM PILOTES WHERE callsign IN ('TSTPW1','TSTPW2') OR email IN ('pw1@example.invalid','pw2@example.invalid','reg@example.invalid')"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TSTPW1',1,'$HASH','Mot','Passe','pw1@example.invalid',0,1),('TSTPW2',1,'$HASH','Reset','Mail','pw2@example.invalid',0,1)"
+PW1=$(sq "SELECT id FROM PILOTES WHERE callsign='TSTPW1'")
+PW2=$(sq "SELECT id FROM PILOTES WHERE callsign='TSTPW2'")
+# G-14 : redirection après connexion
+# MSYS_NO_PATHCONV : sinon Git Bash change « redirect=/pages/... » en chemin Windows et « //x » en « /x »
+redir(){ MSYS_NO_PATHCONV=1 curl -s -o /dev/null -w '%{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=testpw" --data-urlencode "redirect=$1"; }
+check_eq "K1 redirection interne acceptée" "$BASE/pages/mon_compte.php" "$(redir '/pages/mon_compte.php')"
+check_eq "K2 « /\\autre-site » refusé" "$BASE/index.php" "$(redir '/\evil.example')"
+check_eq "K3 « //autre-site » refusé" "$BASE/index.php" "$(redir '//evil.example')"
+check_eq "K4 tabulation « /<tab>/autre-site » refusée" "$BASE/index.php" "$(redir "$(printf '/\t/evil.example')")"
+check_eq "K5 retour vers SimAddon (127.0.0.1) accepté" "http://127.0.0.1:5123/simaddon-callback/?ok=1" "$(redir 'http://127.0.0.1:5123/simaddon-callback/?ok=1')"
+check_eq "K6 « \\\\autre-site/simaddon-callback » refusé" "$BASE/index.php" "$(redir '\\evil.example/simaddon-callback/')"
+check_eq "K7 autre hôte avec simaddon-callback refusé" "$BASE/index.php" "$(redir 'http://evil.example/simaddon-callback/')"
+check_eq "K8 javascript: avec simaddon-callback refusé" "$BASE/index.php" "$(redir 'javascript:alert(1)//simaddon-callback')"
+# G-14 : identifiant de session renouvelé à la connexion sans jeton
+CP=$(mktemp)
+curl -s -c "$CP" -b "$CP" -o /dev/null "$BASE/login.php"
+S1=$(awk '$6=="PHPSESSID"{print $7}' "$CP")
+curl -s -c "$CP" -b "$CP" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=testpw"
+S2=$(awk '$6=="PHPSESSID"{print $7}' "$CP")
+if [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ]; then ok "K9 identifiant de session renouvelé à la connexion"; else ko "K9 identifiant de session renouvelé | avant=[$S1] après=[$S2]"; fi
+# G-15 et G-13 : Mon compte
+sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
+sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PW1,'tok-pw1-a',NOW() + INTERVAL 1 DAY),($PW1,'tok-pw1-b',NULL),($PW2,'tok-pw2',NULL)"
+chg(){ curl -s -b "$CP" -c "$CP" -X POST "$BASE/pages/mon_compte.php?lang=$1" --data-urlencode "old_password=$2" --data-urlencode "new_password=$3" --data-urlencode "new_password_confirm=$4"; }
+r=$(chg fr testpw court court)
+check_in "K10 mot de passe de 5 caractères refusé (fr)" "au moins 8 caractères" "$r"
+check_eq "K10b jetons conservés après un refus" "2" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW1")"
+r=$(chg en testpw court court)
+check_in "K11 message en anglais" "at least 8 characters" "$r"
+r=$(chg es testpw abcdefgh abcdefgX)
+check_in "K12 confirmation différente (es)" "Las nuevas contraseñas no coinciden." "$r"
+r=$(chg fr mauvais nouveaupw nouveaupw)
+check_in "K13 mot de passe actuel faux" "Mot de passe actuel incorrect." "$r"
+r=$(chg fr testpw nouveaupw nouveaupw)
+check_in "K14 changement accepté, message vert" "<div class='message-success'>Mot de passe modifié avec succès." "$r"
+check_eq "K15 G-13 : jetons SimAddon du pilote révoqués" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW1")"
+check_eq "K15b jetons des autres pilotes intacts" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW2")"
+code=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw")
+check_eq "K16 connexion avec le nouveau mot de passe" "$BASE/index.php" "$code"
+not_in "K16b plus de style inline sur le message" "style='font-weight:bold" "$r"
+check_in "K16c champ avec minlength" 'minlength="8"' "$r"
+# G-15 et G-13 : réinitialisation par mail
+sq "DELETE FROM password_resets WHERE email='pw2@example.invalid'"
+sq "INSERT INTO password_resets (email, token, expires_at) VALUES ('pw2@example.invalid','reset-test-pw2',NOW() + INTERVAL 1 DAY)"  # la page compare à l'heure de Paris (VA_TIMEZONE), la base est en UTC
+r=$(curl -s -X POST "$BASE/pages/reset_password.php?token=reset-test-pw2&lang=fr" --data-urlencode "newpass=court")
+check_in "K17 réinitialisation : mot de passe court refusé" "au moins 8 caractères" "$r"
+check_in "K17b formulaire réaffiché" 'name="newpass"' "$r"
+check_eq "K17c lien toujours valable" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE token='reset-test-pw2'")"
+r=$(curl -s -X POST "$BASE/pages/reset_password.php?token=reset-test-pw2&lang=fr" --data-urlencode "newpass=nouveaupw2")
+check_in "K18 réinitialisation acceptée" "Votre mot de passe a bien été réinitialisé" "$r"
+check_eq "K18b G-13 : jetons révoqués après réinitialisation" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW2")"
+check_eq "K18c lien de réinitialisation consommé" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE token='reset-test-pw2'")"
+# G-15 : inscription
+r=$(curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=Ins" --data-urlencode "nom=Cription" --data-urlencode "email=reg@example.invalid" --data-urlencode "motdepasse=court" --data-urlencode "motdepasse2=court" --data-urlencode "callsign=")
+check_in "K19 inscription : mot de passe court refusé" "au moins 8 caractères" "$r"
+check_eq "K19b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='reg@example.invalid'")"
+# Doc du calcul : la page affichait des clés brutes
+for lg in fr en es; do
+  r=$(curl -s -b "$CP" -c "$CP" "$BASE/pages/doc_scripts/doc_calcul_cout.php?lang=$lg")
+  not_in "DC1 doc calcul ($lg) : aucune clé brute" "doc_calcul_" "$r"
+  check_in "DC2 doc calcul ($lg) : exemple cohérent (4320)" "4320 –" "$r"
+  check_in "DC3 doc calcul ($lg) : carburant en kg" "600 kg" "$r"
+done
+check_in "DC4 doc calcul (fr) : crash, assurance" "l'assurance paie 90 %" "$(curl -s -b "$CP" "$BASE/pages/doc_scripts/doc_calcul_cout.php?lang=fr" | php -r 'echo html_entity_decode(stream_get_contents(STDIN), ENT_QUOTES);')"
+# Fichiers de langue
+for lg in fr en es; do
+  check_eq "LG1 $lg.php : aucune clé en double" "0" "$(grep -oE "^\s*'[^']+'\s*=>" ../lang/$lg.php | tr -d ' ' | sort | uniq -d | wc -l)"
+done
+check_eq "LG2 es.php sans BOM" "3c3f70" "$(head -c 3 ../lang/es.php | od -An -tx1 | tr -d ' \n')"
+k=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r '$f=include "/var/www/html/lang/fr.php"; $e=include "/var/www/html/lang/en.php"; $s=include "/var/www/html/lang/es.php"; echo count(array_diff_key($f,$e))+count(array_diff_key($f,$s))+count(array_diff_key($e,$f))+count(array_diff_key($s,$f));')
+check_eq "LG3 mêmes clés dans les trois langues" "0" "$k"
+check_eq "LG4 mission_kangourou traduite" "Operación Canguro" "$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r '$s=include "/var/www/html/lang/es.php"; echo $s["mission_kangourou"];')"
+# CSS
+o=$(tr -cd '{' < ../css/styles.css | wc -c); f=$(tr -cd '}' < ../css/styles.css | wc -c)
+check_eq "CSS1 styles.css : accolades équilibrées" "$o" "$f"
+check_in "CSS2 classe .alert.error définie" ".alert.error {" "$(cat ../css/styles.css)"
+check_eq "CSS3 styles.css en CRLF uniquement" "$(wc -l < ../css/styles.css | tr -d ' ')" "$(grep -c $'\r$' ../css/styles.css)"
+echo "== 19. Déconnexion du site : le jeton SimAddon est conservé (régression du 01/12/2026) =="
+# Scénario réel (incident du 01/12/2026) : connexion depuis SimAddon (login.php avec token), déconnexion sur le site, puis envoi du vol
+sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
+CL=$(mktemp)
+curl -s -c "$CL" -b "$CL" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw" --data-urlencode "token=tok-logout-1" --data-urlencode "redirect=http://127.0.0.1:5123/simaddon-callback/?token=tok-logout-1"
+check_eq "L1 connexion depuis SimAddon : jeton enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-1'")"
+curl -s -c "$CL" -b "$CL" -o /dev/null "$BASE/logout.php"
+check_eq "L2 déconnexion sur le site : jeton SimAddon conservé" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-1'")"
+check_eq "L2b cookie simaddon_token effacé du navigateur" "0" "$(awk '$6=="simaddon_token" && $7!=""' "$CL" | wc -l | tr -d ' ')"
+check_eq "L3 session SimAddon toujours valide (LED)" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/api_check_session.php?token=tok-logout-1")"
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0 WHERE immat='F-TEST1'"
+r=$(volauth "tok-logout-1" TSTPW1 506); check_in "L4 envoi du vol après déconnexion du site -> accepté" '"status":"success"' "$r"
+# Navigateur sans connexion SimAddon : l'ancien code supprimait alors TOUS les jetons du pilote
+sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PW1,'tok-logout-2',NULL)"
+CL2=$(mktemp)
+curl -s -c "$CL2" -b "$CL2" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw"
+curl -s -c "$CL2" -b "$CL2" -o /dev/null "$BASE/logout.php"
+check_eq "L5 déconnexion d'un navigateur sans jeton : jetons du pilote conservés" "2" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW1")"
+# File > Logout de SimAddon : pas de session PHP, cookie simaddon_token seul
+curl -s -o /dev/null -A "Mozilla/5.0 (Windows NT) SimAddon/1.0" -b "simaddon_token=tok-logout-1" "$BASE/logout.php"
+check_eq "L6 File > Logout de SimAddon : jeton révoqué" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-1'")"
+check_eq "L6b autre jeton du pilote intact" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-2'")"
+r=$(volauth "tok-logout-1" TSTPW1 507); check_in "L6c envoi avec le jeton révoqué -> HTTP 401" "HTTP401" "$r"
+LOGL=$(docker exec simweb-web-test sh -c "tail -n 30 /var/www/html/scripts/logs/login.log")
+check_in "L7 trace : déconnexion du site" "logged out from the site, SimAddon token kept." "$LOGL"
+check_in "L7b trace : déconnexion SimAddon" "SimAddon logout: token of user $PW1 revoked." "$LOGL"
+not_in "L7c jeton absent du log" "tok-logout" "$LOGL"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PW1"
+rm -f "$CL" "$CL2"
+sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
+sq "DELETE FROM PILOTES WHERE callsign IN ('TSTPW1','TSTPW2')"
+rm -f "$CP"
+
+echo
+echo "== Résultat: $PASS OK, $FAIL KO =="
+[ "$FAIL" -eq 0 ]
