@@ -881,6 +881,79 @@ sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID"
 sq "DELETE FROM LIGNES_REGULIERES WHERE id=$LID"
 sq "UPDATE FLOTTE SET en_vol=0, status=0, etat=100, controle_a_faire=0 WHERE immat='F-TEST1'"
 
+echo "== 21. Mails : réponse exacte du serveur SMTP dans les logs (faux SMTP, PHP 8.4 comme la prod) =="
+# Le vrai includes/mail_utils.php est exécuté dans un conteneur php:8.4-cli jetable contre docker-test/fake_smtp.py,
+# sur un réseau Docker isolé. Aucune base, aucun vrai envoi. MAIL_UTILS permet de rejouer la section sur un autre fichier.
+REPO=$(cd .. && pwd)
+MAIL_UTILS=${MAIL_UTILS:-$REPO/includes/mail_utils.php}
+MNET=simweb-mailtest
+docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1
+docker network create $MNET >/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-test --network $MNET --network-alias faux-smtp \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" python:3.12-alpine python -u /s/fake_smtp.py 2525 >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-test python -c "import socket; socket.create_connection(('127.0.0.1',2525),1)" 2>/dev/null && break; sleep 1; done
+sed 's/^port = 2525/port = 2599/' mailtest.ini > mailtest_down.ini
+# mt <cas> [ini] : une ligne JSON par cas, stderr (error_log) inclus dans $MT_ALL pour le contrôle du mot de passe
+mt(){ MSYS_NO_PATHCONV=1 docker run --rm --network $MNET -v "$REPO/includes:/app/includes:ro" -v "$MAIL_UTILS:/app/includes/mail_utils.php:ro" \
+    -v "$PWD/${2:-mailtest.ini}:/app/config.ini:ro" -v "$PWD/mail_probe_test.php:/app/t.php:ro" php:8.4-cli php /app/t.php "$1" 2>&1; }
+MT_ALL=""
+o=$(mt ok);     MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP1 mail accepté du premier coup" "true-true" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget premier_essai)"
+o=$(mt spam);   MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); e=$(printf '%s' "$j" | jget erreur)
+check_eq "MP2 refus 550 : échec signalé" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP2b message habituel conservé (analyseur de logs, appelants)" "SMTP Error: data not accepted." "$e"
+check_in "MP2c code SMTP et code étendu du serveur" "550 5.7.1" "$e"
+check_in "MP2d texte exact du serveur" "Message refuse : spam (test)" "$e"
+o=$(mt quota);  MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_in "MP3 refus temporaire : code 451 4.7.1 visible" "451 4.7.1" "$(printf '%s' "$j" | jget erreur)"
+o=$(mt flaky);  MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); l=$(printf '%s' "$j" | jget log)
+check_eq "MP4 échec puis réussite au 2e essai" "true-2" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget tentatives)"
+check_in "MP4b tentative ratée tracée avec le code du serveur" "451 4.7.1" "$l"
+check_in "MP4c réussite tracée" "SUCCESS: Mail envoye avec succes apres 2 tentatives" "$l"
+check_in "MP4d attente réelle tracée" "INFO: Attente avant retry: 1s" "$l"
+not_in "MP4e sonde supprimée : « Retry N/N » (doublon, délai faux)" "Retry 2/3" "$l"
+not_in "MP4f sonde supprimée : verrou acquis/libéré" "Verrou d'envoi" "$l"
+o=$(mt rcptko); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); e=$(printf '%s' "$j" | jget erreur)
+check_in "MP5 destinataire refusé : détail du serveur" "Destinataire inconnu (test)" "$e"
+check_eq "MP5b détail non répété" "1" "$(printf '%s' "$e" | grep -o 'Destinataire inconnu (test)' | wc -l | tr -d ' ')"
+o=$(mt ok mailtest_down.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP6 serveur injoignable : échec propre" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP6b message de connexion habituel" "Could not connect" "$(printf '%s' "$j" | jget erreur)"
+# Sans serveur, PHPMailer range l'errno du socket (111 refusé, 110 délai, 0 DNS) dans smtp_code et le texte dans smtp_code_ex :
+# ce n'est pas une réponse SMTP, la trace ne doit pas le présenter comme « [SMTP 111 ... : ] »
+e=$(printf '%s' "$j" | jget erreur)
+not_in "MP6d errno du socket non présenté comme code SMTP" "[SMTP 111" "$e"
+not_in "MP6e pas de texte serveur vide « : ] »" " : ]" "$e"
+# Mot de passe SMTP changé chez l'hébergeur : 535 au AUTH ; le message habituel doit rester
+sed 's/^username = .*/username = authko/' mailtest.ini > mailtest_authko.ini
+o=$(mt ok mailtest_authko.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP8 authentification refusée : échec propre" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP8b message habituel « Could not authenticate »" "SMTP Error: Could not authenticate." "$(printf '%s' "$j" | jget erreur)"
+not_in "MP6c pas d'erreur PHP" "Fatal error" "$MT_ALL"
+not_in "MP7 mot de passe SMTP absent de toutes les sorties" "MotDePasseSmtpDeTest" "$MT_ALL"
+# MP9 : un vrai appelant, le cron update_fret.php (réglages par défaut : 10 essais, verrou actif), dans l'image du site,
+# contre le faux SMTP. Ses logs vont dans un dossier jetable (jamais scripts/logs, où peuvent se trouver des copies de prod).
+CNET=$(docker inspect simweb-db-test -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}')
+WIMG=$(docker inspect simweb-web-test -f '{{.Config.Image}}')
+docker network connect --alias faux-smtp "$CNET" simweb-smtp-test
+rm -rf _mail_logs; mkdir -p _mail_logs
+sq "DROP TABLE IF EXISTS _mp9_fret; CREATE TABLE _mp9_fret AS SELECT ident, fret FROM AEROPORTS"
+MP9_MAJ=$(sq "SELECT valeur FROM VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'")
+cron_mail(){ sed -e 's/^host = nulle-part$/host = db/' -e 's/^name = aucune$/name = VA_Database/' -e 's/^user = aucun$/user = simweb/' \
+    -e 's/^password = aucun$/password = simwebpw/' -e "s/^admin_email = .*/admin_email = $1/" mailtest.ini > mailtest_cron.ini
+  MSYS_NO_PATHCONV=1 docker run --rm --network "$CNET" -v "$REPO:/var/www/html:ro" -v "$MAIL_UTILS:/var/www/html/includes/mail_utils.php:ro" \
+    -v "$PWD/mailtest_cron.ini:/var/www/html/config.ini:ro" -v "$PWD/_mail_logs:/var/www/html/scripts/logs" "$WIMG" php /var/www/html/scripts/update_fret.php 2>&1; }
+o=$(cron_mail ok-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
+check_in "MP9 cron update_fret : mail parti du premier coup et journalisé" "Mail recapitulatif envoye a ok-cron@example.invalid" "$l"
+o=$(cron_mail flaky-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
+check_in "MP9b cron update_fret : mail parti au 2e essai (retour tableau) et journalisé" "Mail recapitulatif envoye a flaky-cron@example.invalid" "$l"
+not_in "MP9c cron update_fret : aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"
+sq "UPDATE AEROPORTS a JOIN _mp9_fret f ON f.ident=a.ident SET a.fret=f.fret; DROP TABLE _mp9_fret"
+[ -n "$MP9_MAJ" ] && sq "UPDATE VARIABLES_CONFIG SET valeur='$MP9_MAJ' WHERE nom='aeroports_last_admin_update'" || sq "DELETE FROM VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'"
+docker network disconnect "$CNET" simweb-smtp-test >/dev/null 2>&1
+rm -rf _mail_logs mailtest_cron.ini mailtest_authko.ini
+docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1; rm -f mailtest_down.ini
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -14,6 +14,42 @@ require_once __DIR__ . '/PHPMailer/PHPMailer.php';
 require_once __DIR__ . '/PHPMailer/SMTP.php';
 require_once __DIR__ . '/PHPMailer/Exception.php';
 
+/**
+ * Réponse exacte du serveur SMTP après un échec (code, code étendu, texte), par exemple
+ * " [SMTP 550 5.7.1 : Message rejected as spam]". PHPMailer ne donne sinon qu'un message générique
+ * (« SMTP Error: data not accepted. ») qui ne dit pas s'il s'agit d'un quota, d'un filtre anti-spam...
+ * Chaîne vide si rien d'utile, ou si le détail figure déjà dans le message.
+ * Échec de connexion : PHPMailer range alors le numéro d'erreur réseau (111, 110, 0...) à la place
+ * du code SMTP et le texte réseau à la place du code étendu ; on n'affiche que ce texte : " [Connection refused]".
+ */
+function mailSmtpDetail($mail, $message) {
+    if (!$mail) {
+        return '';
+    }
+    try {
+        $err = $mail->getSMTPInstance()->getError();
+    } catch (\Throwable $t) {
+        return '';
+    }
+    $smtpCode = trim((string)($err['smtp_code'] ?? ''));
+    $detail = trim(preg_replace('/\s+/', ' ', (string)($err['detail'] ?? '')));
+    if ($smtpCode !== '' && !preg_match('/^[2-5]\d\d$/', $smtpCode)) {
+        $texte = trim(preg_replace('/\s+/', ' ', trim((string)($err['smtp_code_ex'] ?? '')) . ' ' . $detail));
+        return ($texte === '' || strpos($message, $texte) !== false) ? '' : ' [' . $texte . ']';
+    }
+    $code = trim($smtpCode . ' ' . ($err['smtp_code_ex'] ?? ''));
+    if ($detail !== '' && $code !== '' && strpos($detail, $code) === 0) {
+        $detail = trim(substr($detail, strlen($code)));
+    }
+    if ($detail === '' && $code === '') {
+        return '';
+    }
+    if ($detail !== '' && strpos($message, $detail) !== false) {
+        return '';
+    }
+    return ' [SMTP ' . ($code !== '' ? $code . ' : ' : ': ') . $detail . ']';
+}
+
 function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options = []) {
     // Verifier si les constantes SMTP sont definies
     if (!defined('SMTP_HOST') || !defined('SMTP_USERNAME') || !defined('SMTP_PASSWORD')) {
@@ -67,9 +103,7 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     if ($enableLock) {
         $lockHandle = @fopen($lockFilePath, 'c');
         if ($lockHandle) {
-            if (@flock($lockHandle, LOCK_EX)) {
-                $retryLog[] = "INFO: Verrou d'envoi acquis";
-            } else {
+            if (!@flock($lockHandle, LOCK_EX)) {
                 $msg = "WARN: Impossible d'obtenir le verrou d'envoi ($lockFilePath)";
                 error_log($msg);
                 $retryLog[] = $msg;
@@ -82,13 +116,8 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     }
     
     for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
+        $mail = null;
         try {
-            if ($attempt > 1) {
-                $msg = "Retry $attempt/$maxRetries apres attente de {$delaySeconds}s";
-                error_log($msg);
-                $retryLog[] = $msg;
-            }
-            
             $mail = new PHPMailer\PHPMailer\PHPMailer(true);
             $mail->isSMTP();
             $mail->Host = SMTP_HOST;
@@ -144,9 +173,8 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
             if ($lockHandle) {
                 @flock($lockHandle, LOCK_UN);
                 @fclose($lockHandle);
-                $retryLog[] = "INFO: Verrou d'envoi libere";
             }
-            
+
             // Retourner true avec les infos de retry si necessaire
             $totalElapsed = round((microtime(true) - $startTime), 3);
             if ($attempt > 1) {
@@ -155,7 +183,7 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
             }
             return true;
         } catch (Exception $e) {
-            $lastError = $e->getMessage();
+            $lastError = $e->getMessage() . mailSmtpDetail($mail, $e->getMessage());
             $attemptsDone = $attempt;
             $msg = "FAILED: Tentative $attempt/$maxRetries echouee (to: $to) : " . $lastError;
             error_log($msg);
@@ -194,8 +222,7 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     if ($lockHandle) {
         @flock($lockHandle, LOCK_UN);
         @fclose($lockHandle);
-        $retryLog[] = "INFO: Verrou d'envoi libere";
     }
-    
+
     return ['success' => false, 'error' => $lastError, 'attempts' => $attemptsDone, 'log' => $retryLog, 'elapsed' => $totalElapsed];
 }

@@ -1063,6 +1063,12 @@ error_reporting(DEBUG_MODE ? E_ALL : E_ERROR);
 **Cause :** Formatage nombre avec espace (`number_format($val, 2, ',', ' ')`)  
 **Solution :** Remplacer par `number_format($val, 2, ',', '')`
 
+**Depuis décembre 2026**, `sendSummaryMail()` ajoute la réponse exacte du serveur SMTP au message, par exemple
+`SMTP Error: data not accepted. [SMTP 550 5.7.1 : Message rejected as spam]`. Lecture :
+- code `4xx` (ex. `421`, `451 4.7.x`) : refus temporaire (débit, quota) ; les réessais sont faits pour ça ;
+- code `5xx` avec `5.7.x` : refus définitif lié au contenu ou à la réputation (filtre anti-spam, SPF/DKIM) : réessayer ne sert à rien, il faut regarder le contenu du mail ou la configuration du domaine.
+Les lignes « Retry N/N » et « Verrou d'envoi acquis/libéré » ont été retirées des traces (doublon et bruit) ; la ligne « Attente avant retry » donne l'attente réelle.
+
 #### 2. "Vol doublon détecté" (faux positif)
 **Cause :** Fonction `detecterDoublonVol()` incluait `note_du_vol`  
 **Solution :** Retirer note des critères (déjà corrigé)
