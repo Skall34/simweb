@@ -2085,7 +2085,7 @@ Total maintenance cost: 1,000.00 €
 
     // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
     'doc_importer_etape1_text3' => 'Checks the SimAddon session token',
-    'doc_importer_etape1_text3_suite' => ': it must exist and belong to the pilot (callsign). Otherwise, HTTP 401 response and the flight is refused. A token expired for less than 24 h is still accepted, for a flight started before it expired. Changing or resetting the password deletes all the pilot\'s tokens: SimAddon must then log in to the site again.',
+    'doc_importer_etape1_text3_suite' => ': it must exist and belong to the pilot (callsign). Otherwise, HTTP 401 response and the flight is refused. A token expired for less than 24 h is still accepted, for a flight started before it expired. Changing or resetting the password deletes all the pilot\'s tokens: SimAddon must then log in to the site again. Logging out of the site in the browser does not delete the token: only "File > Logout" in SimAddon does.',
     'doc_importer_etape2_text2' => 'Accepts times in the formats sent by Windows depending on its language (14:30, 2:30 PM, 14 h 30, 14.30).',
     'doc_importer_etape3_text5' => 'Response codes: flight refused for a business reason = HTTP 422 with the reason; internal error = HTTP 500 with a generic message (details in the log).',
     'doc_importer_etape4_text9' => 'Flight time: if SimAddon sends',

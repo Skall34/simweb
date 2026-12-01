@@ -1,25 +1,36 @@
 <?php
-// Logout: destroy session, remove simaddon token from DB and clear cookie
+// Logout: destroy session and clear cookie.
+// - Déconnexion depuis le navigateur (session PHP ouverte) : le jeton SimAddon est CONSERVÉ.
+//   La connexion depuis SimAddon range son jeton dans la session et le cookie du navigateur ;
+//   le supprimer ici bloquait l'envoi des vols suivants depuis G-05 (régression du 01/12/2026).
+// - Déconnexion demandée par SimAddon (File > Logout : pas de session, cookie simaddon_token) :
+//   le jeton est supprimé de la base.
 session_start();
+require_once __DIR__ . '/includes/log_func.php';
 
 // Capture token/user before destroying session
-$token = $_SESSION['ext_token'] ?? ($_COOKIE['simaddon_token'] ?? null);
 $userId = $_SESSION['user']['id'] ?? null;
+$callsign = $_SESSION['user']['callsign'] ?? '';
+$logFile = __DIR__ . '/scripts/logs/login.log';
 
-if (!empty($token) || !empty($userId)) {
-	// attempt to remove token from DB; don't block logout on failure
-	try {
-		require_once __DIR__ . '/includes/db_connect.php';
-		if (!empty($token)) {
+if (!empty($userId)) {
+	logMsg('User ' . (int)$userId . ' (' . $callsign . ') logged out from the site, SimAddon token kept.', $logFile);
+} else {
+	$token = $_COOKIE['simaddon_token'] ?? null;
+	if (is_string($token) && $token !== '') {
+		// attempt to remove token from DB; don't block logout on failure
+		try {
+			require_once __DIR__ . '/includes/db_connect.php';
+			$stmt = $pdo->prepare('SELECT user_id FROM simaddon_tokens WHERE token = :token');
+			$stmt->execute(['token' => $token]);
+			$tokenUser = $stmt->fetchColumn();
 			$stmt = $pdo->prepare('DELETE FROM simaddon_tokens WHERE token = :token');
 			$stmt->execute(['token' => $token]);
-		} elseif (!empty($userId)) {
-			// if no token available, optionally remove tokens for this user
-			$stmt = $pdo->prepare('DELETE FROM simaddon_tokens WHERE user_id = :uid');
-			$stmt->execute(['uid' => $userId]);
+			logMsg('SimAddon logout: token ' . ($tokenUser !== false ? 'of user ' . (int)$tokenUser . ' revoked.' : 'unknown, nothing revoked.'), $logFile);
+		} catch (Exception $e) {
+			// ignore DB errors during logout
+			logMsg('SimAddon logout: DB error ' . $e->getMessage(), $logFile);
 		}
-	} catch (Exception $e) {
-		// ignore DB errors during logout
 	}
 }
 

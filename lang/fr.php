@@ -2086,7 +2086,7 @@ Coût total maintenance : 1 000,00 €
 
     // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
     'doc_importer_etape1_text3' => 'Vérifie le jeton de session SimAddon',
-    'doc_importer_etape1_text3_suite' => ': il doit exister et appartenir au pilote (callsign). Sinon, réponse HTTP 401 et vol refusé. Un jeton expiré depuis moins de 24 h reste accepté, pour un vol commencé avant son expiration. Changer ou réinitialiser son mot de passe supprime tous les jetons du pilote : SimAddon doit alors se reconnecter au site.',
+    'doc_importer_etape1_text3_suite' => ': il doit exister et appartenir au pilote (callsign). Sinon, réponse HTTP 401 et vol refusé. Un jeton expiré depuis moins de 24 h reste accepté, pour un vol commencé avant son expiration. Changer ou réinitialiser son mot de passe supprime tous les jetons du pilote : SimAddon doit alors se reconnecter au site. Se déconnecter du site dans le navigateur ne supprime pas le jeton : seul « File > Logout » de SimAddon le supprime.',
     'doc_importer_etape2_text2' => 'Accepte les heures dans les formats envoyés par Windows selon sa langue (14:30, 2:30 PM, 14 h 30, 14.30).',
     'doc_importer_etape3_text5' => 'Codes de réponse : vol refusé pour une raison métier = HTTP 422 avec le motif ; erreur interne = HTTP 500 avec un message générique (détail dans le log).',
     'doc_importer_etape4_text9' => 'Temps de vol : si SimAddon envoie',

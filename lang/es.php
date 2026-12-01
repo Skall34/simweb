@@ -2087,7 +2087,7 @@ Costo total mantenimiento: 1.000,00 €
 
     // Doc : import de vol (jeton, heures, codes HTTP, pauses, transaction) et crons proteges (27/11/2026)
     'doc_importer_etape1_text3' => 'Comprueba el token de sesión de SimAddon',
-    'doc_importer_etape1_text3_suite' => ': debe existir y pertenecer al piloto (callsign). Si no, respuesta HTTP 401 y vuelo rechazado. Un token caducado hace menos de 24 h sigue aceptado, para un vuelo empezado antes de su caducidad. Cambiar o restablecer la contraseña borra todos los tokens del piloto: SimAddon debe volver a conectarse al sitio.',
+    'doc_importer_etape1_text3_suite' => ': debe existir y pertenecer al piloto (callsign). Si no, respuesta HTTP 401 y vuelo rechazado. Un token caducado hace menos de 24 h sigue aceptado, para un vuelo empezado antes de su caducidad. Cambiar o restablecer la contraseña borra todos los tokens del piloto: SimAddon debe volver a conectarse al sitio. Cerrar la sesión del sitio en el navegador no borra el token: solo «File > Logout» de SimAddon lo borra.',
     'doc_importer_etape2_text2' => 'Acepta las horas en los formatos que envía Windows según su idioma (14:30, 2:30 PM, 14 h 30, 14.30).',
     'doc_importer_etape3_text5' => 'Códigos de respuesta: vuelo rechazado por un motivo de negocio = HTTP 422 con el motivo; error interno = HTTP 500 con un mensaje genérico (detalle en el log).',
     'doc_importer_etape4_text9' => 'Tiempo de vuelo: si SimAddon envía',
