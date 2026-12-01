@@ -31,10 +31,12 @@ if (!isset($_SESSION['lang'])) {
 // Mode test : si true, les mails aux pilotes sont envoyés à l'admin uniquement
 $test_mode = false; // Passe à true pour tester sans envoi aux pilotes
 
-// Date du paiement : 1er jour du mois payé (le mois précédent).
-// M-04 : avant, 'first day of this month -1 day' ne donnait le mois précédent que si le script
-// tournait le 1er ; relancé un autre jour, il donnait le mois courant (et la garde ne voyait rien).
-$date_paiement = date('Y-m-01', strtotime('first day of last month'));
+// Date du paiement : 1er jour du mois de versement (le mois courant ; le salaire porte sur le mois précédent).
+// C'est la convention de tout l'historique de SALAIRES : l'ancienne formule
+// 'first day of this month -1 day' donnait déjà le 1er du mois courant (PHP applique « first day of » en dernier).
+// M-04 (27/11) l'avait changée en « 1er du mois payé » : la garde trouvait alors les salaires du mois
+// précédent (même date) et sautait tous les pilotes (incident du 01/12/2026).
+$date_paiement = date('Y-m-01');
 
 logMsg('[SALAIRE] Début du script de paiement des salaires', __DIR__ . '/logs/paiement_salaires.log');
 
