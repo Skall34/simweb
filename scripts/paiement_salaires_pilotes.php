@@ -265,6 +265,11 @@ if (!empty($recap) && isset($total_salaires) && $total_salaires > 0) {
 }
 logMsg('[SALAIRE] Fin du script de paiement des salaires', __DIR__ . '/logs/paiement_salaires.log');
 echo "Paiement des salaires terminé.";
+// sendSummaryMail renvoie true, un tableau ['success' => true, ...] (envoi réussi après réessai),
+// un tableau ['success' => false, 'error' => ...] ou un texte d'erreur.
+function salaire_mail_ok($r) { return $r === true || $r === null || (is_array($r) && !empty($r['success'])); }
+function salaire_mail_erreur($r) { return is_array($r) ? ($r['error'] ?? json_encode($r, JSON_UNESCAPED_UNICODE)) : (string)$r; }
+
 // Envoi du mail recapitulatif a l'administrateur
 if (!empty($recap)) {
     $subject = t('script_salary_recap_subject');
@@ -276,10 +281,10 @@ if (!empty($recap)) {
     $body .= t('script_salary_recap_total', ['total' => $total_salaires_str . " €"]) . "\n\n";
     $body .= t('script_salary_recap_signature');
     $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
-    if ($mailResult === true || $mailResult === null) {
+    if (salaire_mail_ok($mailResult)) {
         logMsg("[TRACE] Mail recapitulatif des salaires envoye a " . VA_ADMIN_EMAIL, __DIR__ . '/logs/paiement_salaires.log');
     } else {
-        logMsg("[ERREUR] Envoi mail recapitulatif des salaires a " . VA_ADMIN_EMAIL . " : $mailResult", __DIR__ . '/logs/paiement_salaires.log');
+        logMsg("[ERREUR] Envoi mail recapitulatif des salaires a " . VA_ADMIN_EMAIL . " : " . salaire_mail_erreur($mailResult), __DIR__ . '/logs/paiement_salaires.log');
     }
 } else {
     $subject = t('script_salary_recap_subject');
@@ -287,9 +292,9 @@ if (!empty($recap)) {
     $body .= t('script_salary_recap_none') . "\n\n";
     $body .= t('script_salary_recap_signature');
     $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
-    if ($mailResult === true || $mailResult === null) {
+    if (salaire_mail_ok($mailResult)) {
         logMsg("[TRACE] Mail recapitulatif (aucun salaire) envoye a " . VA_ADMIN_EMAIL, __DIR__ . '/logs/paiement_salaires.log');
     } else {
-        logMsg("[ERREUR] Envoi mail recapitulatif (aucun salaire) a " . VA_ADMIN_EMAIL . " : $mailResult", __DIR__ . '/logs/paiement_salaires.log');
+        logMsg("[ERREUR] Envoi mail recapitulatif (aucun salaire) a " . VA_ADMIN_EMAIL . " : " . salaire_mail_erreur($mailResult), __DIR__ . '/logs/paiement_salaires.log');
     }
 }
