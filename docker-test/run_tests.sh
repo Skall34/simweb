@@ -38,8 +38,10 @@ sq "UPDATE MISSIONS SET types_autorises='Monomoteur,Bimoteur' WHERE libelle='Tax
 sq "UPDATE MISSIONS SET est_controle=1, types_autorises='*' WHERE libelle='Mission De Contrôle'"
 sq "DELETE FROM MISSIONS WHERE libelle IN ('Mission Jet','Mission Inactive')"
 sq "INSERT INTO MISSIONS (libelle,majoration_mission,Active,est_controle,types_autorises) VALUES ('Mission Jet',1.0,1,0,'Jet'),('Mission Inactive',1.0,0,0,'Liner')"
-sq "INSERT IGNORE INTO FLEET_TYPE (fleet_type,type,cout_horaire,cout_appareil,cout_maintenance) VALUES ('Liner HS','Liner',1,1,1)"
 sq "DELETE FROM FLOTTE WHERE immat IN ('F-TEST5','F-TEST6')"
+# FLEET_TYPE n'a pas de clé unique sur fleet_type : INSERT IGNORE le recréait à chaque passage (F-TEST5 inséré en double)
+sq "DELETE FROM FLEET_TYPE WHERE fleet_type='Liner HS'"
+sq "INSERT INTO FLEET_TYPE (fleet_type,type,cout_horaire,cout_appareil,cout_maintenance) VALUES ('Liner HS','Liner',1,1,1)"
 sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) SELECT id,'F-TEST5','LFPG','LFPG',0,100,100,0,0,0,0 FROM FLEET_TYPE WHERE fleet_type='Liner HS'"
 sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) VALUES (NULL,'F-TEST6','LFPG','LFPG',0,100,100,0,0,0,1)"
 sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
@@ -743,6 +745,45 @@ LOGL=$(docker exec simweb-web-test sh -c "tail -n 30 /var/www/html/scripts/logs/
 check_in "L7 trace : déconnexion du site" "logged out from the site, SimAddon token kept." "$LOGL"
 check_in "L7b trace : déconnexion SimAddon" "SimAddon logout: token of user $PW1 revoked." "$LOGL"
 not_in "L7c jeton absent du log" "tok-logout" "$LOGL"
+# Testeur 01/12/2026 : File > Logout quand le pot à cookies de SimAddon contient déjà un PHPSESSID anonyme
+# (Logout suit la redirection vers index.php : la déconnexion suivante renvoie ce cookie de session vide)
+sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PW1,'tok-logout-3',NULL)"
+CL3=$(mktemp)
+curl -s -c "$CL3" -b "$CL3" -o /dev/null -A "Mozilla/5.0 (Windows NT) SimAddon/1.0" "$BASE/index.php"
+printf 'localhost\tFALSE\t/\tFALSE\t0\tsimaddon_token\ttok-logout-3\n' >> "$CL3"
+check_eq "L8 pot SimAddon avec PHPSESSID anonyme (prérequis)" "1" "$(awk '$6=="PHPSESSID"' "$CL3" | wc -l | tr -d ' ')"
+curl -s -L -c "$CL3" -b "$CL3" -o /dev/null -A "Mozilla/5.0 (Windows NT) SimAddon/1.0" "$BASE/logout.php"
+check_eq "L8b File > Logout avec PHPSESSID anonyme : jeton révoqué" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-3'")"
+# Testeur 01/12/2026 : connexion depuis SimAddon, onglet du site laissé ouvert, session PHP expirée côté serveur
+# (session.gc_maxlifetime, 24 min par défaut), puis clic sur « Déconnexion » : le navigateur n'envoie plus que le cookie simaddon_token
+CL4=$(mktemp)
+curl -s -c "$CL4" -b "$CL4" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw" --data-urlencode "token=tok-logout-4" --data-urlencode "redirect=http://127.0.0.1:5123/simaddon-callback/?token=tok-logout-4"
+SID4=$(awk '$6=="PHPSESSID"{print $7}' "$CL4")
+check_eq "L9 connexion depuis SimAddon : jeton enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-4'")"
+docker exec simweb-web-test sh -c "rm -f /tmp/sess_$SID4"
+curl -s -c "$CL4" -b "$CL4" -o /dev/null "$BASE/logout.php"
+check_eq "L9b session du site expirée puis Déconnexion dans le navigateur : jeton SimAddon conservé" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-4'")"
+check_in "L9c trace : déconnexion avec session expirée" "Logout from the site with an expired session, SimAddon token kept." "$(docker exec simweb-web-test sh -c "tail -n 10 /var/www/html/scripts/logs/login.log")"
+# Testeur 01/12/2026 : suite du parcours W2b côté SimAddon (LED, puis envoi du vol avec le jeton de la connexion)
+check_eq "L9d après la Déconnexion (session expirée) : LED SimAddon toujours verte" "200" "$(curl -s -o /dev/null -w '%{http_code}' -b "simaddon_token=tok-logout-4" -A "Mozilla/5.0 (Windows NT) SimAddon/1.0" "$BASE/api/api_check_session.php?token=tok-logout-4")"
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0 WHERE immat='F-TEST1'"
+r=$(volauth "tok-logout-4" TSTPW1 508); check_in "L9e puis envoi du vol depuis SimAddon -> accepté" '"status":"success"' "$r"
+# Même parcours avec un vrai navigateur (User-Agent Chrome) : seul « SimAddon/ » doit révoquer
+CL5=$(mktemp); UA_NAV="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+curl -s -c "$CL5" -b "$CL5" -o /dev/null -A "$UA_NAV" -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw" --data-urlencode "token=tok-logout-5" --data-urlencode "redirect=http://127.0.0.1:5123/simaddon-callback/?token=tok-logout-5"
+docker exec simweb-web-test sh -c "rm -f /tmp/sess_$(awk '$6=="PHPSESSID"{print $7}' "$CL5")"
+curl -s -c "$CL5" -b "$CL5" -o /dev/null -A "$UA_NAV" "$BASE/logout.php"
+check_eq "L9f Chrome, session expirée, Déconnexion : jeton conservé" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-5'")"
+# Puis File > Logout de SimAddon (son pot contient le jeton ajouté à la connexion) : là, révoqué
+curl -s -L -o /dev/null -A "Mozilla/5.0 (Windows NT) SimAddon/1.0" -b "simaddon_token=tok-logout-5" "$BASE/logout.php"
+check_eq "L9g puis File > Logout dans SimAddon : jeton révoqué" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-5'")"
+rm -f "$CL5"
+# Doc de l'import : la déconnexion du site ne supprime pas le jeton (FR/EN/ES)
+curl -s -c "$CL3" -b "$CL3" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw"
+for lg in "fr|ne supprime pas le jeton" "en|does not delete the token" "es|no borra el token"; do
+  check_in "L10 doc import (${lg%%|*}) : déconnexion du site documentée" "${lg#*|}" "$(curl -s -b "$CL3" -c "$CL3" "$BASE/pages/doc_scripts/doc_importer_vol.php?lang=${lg%%|*}")"
+done
+rm -f "$CL3" "$CL4"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PW1"
 rm -f "$CL" "$CL2"
 sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"

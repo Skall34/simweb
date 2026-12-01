@@ -1,10 +1,10 @@
 <?php
 // Logout: destroy session and clear cookie.
-// - Déconnexion depuis le navigateur (session PHP ouverte) : le jeton SimAddon est CONSERVÉ.
-//   La connexion depuis SimAddon range son jeton dans la session et le cookie du navigateur ;
-//   le supprimer ici bloquait l'envoi des vols suivants depuis G-05 (régression du 01/12/2026).
-// - Déconnexion demandée par SimAddon (File > Logout : pas de session, cookie simaddon_token) :
-//   le jeton est supprimé de la base.
+// - Déconnexion depuis le navigateur : le jeton SimAddon est TOUJOURS CONSERVÉ, même si la session
+//   du site a expiré entre-temps. La connexion depuis SimAddon range son jeton dans le cookie du
+//   navigateur ; le supprimer ici bloquait l'envoi des vols suivants depuis G-05 (incident du 01/12/2026).
+// - Déconnexion demandée par SimAddon (File > Logout) : reconnue à son User-Agent « SimAddon/ »
+//   (toutes les versions depuis au moins la 5.1.0) ; le jeton du cookie est supprimé de la base.
 session_start();
 require_once __DIR__ . '/includes/log_func.php';
 
@@ -12,26 +12,27 @@ require_once __DIR__ . '/includes/log_func.php';
 $userId = $_SESSION['user']['id'] ?? null;
 $callsign = $_SESSION['user']['callsign'] ?? '';
 $logFile = __DIR__ . '/scripts/logs/login.log';
+$token = $_COOKIE['simaddon_token'] ?? null;
+$depuisSimAddon = strpos($_SERVER['HTTP_USER_AGENT'] ?? '', 'SimAddon/') !== false;
 
-if (!empty($userId)) {
-	logMsg('User ' . (int)$userId . ' (' . $callsign . ') logged out from the site, SimAddon token kept.', $logFile);
-} else {
-	$token = $_COOKIE['simaddon_token'] ?? null;
-	if (is_string($token) && $token !== '') {
-		// attempt to remove token from DB; don't block logout on failure
-		try {
-			require_once __DIR__ . '/includes/db_connect.php';
-			$stmt = $pdo->prepare('SELECT user_id FROM simaddon_tokens WHERE token = :token');
-			$stmt->execute(['token' => $token]);
-			$tokenUser = $stmt->fetchColumn();
-			$stmt = $pdo->prepare('DELETE FROM simaddon_tokens WHERE token = :token');
-			$stmt->execute(['token' => $token]);
-			logMsg('SimAddon logout: token ' . ($tokenUser !== false ? 'of user ' . (int)$tokenUser . ' revoked.' : 'unknown, nothing revoked.'), $logFile);
-		} catch (Exception $e) {
-			// ignore DB errors during logout
-			logMsg('SimAddon logout: DB error ' . $e->getMessage(), $logFile);
-		}
+if ($depuisSimAddon && is_string($token) && $token !== '') {
+	// attempt to remove token from DB; don't block logout on failure
+	try {
+		require_once __DIR__ . '/includes/db_connect.php';
+		$stmt = $pdo->prepare('SELECT user_id FROM simaddon_tokens WHERE token = :token');
+		$stmt->execute(['token' => $token]);
+		$tokenUser = $stmt->fetchColumn();
+		$stmt = $pdo->prepare('DELETE FROM simaddon_tokens WHERE token = :token');
+		$stmt->execute(['token' => $token]);
+		logMsg('SimAddon logout: token ' . ($tokenUser !== false ? 'of user ' . (int)$tokenUser . ' revoked.' : 'unknown, nothing revoked.'), $logFile);
+	} catch (Exception $e) {
+		// ignore DB errors during logout
+		logMsg('SimAddon logout: DB error ' . $e->getMessage(), $logFile);
 	}
+} elseif (!empty($userId)) {
+	logMsg('User ' . (int)$userId . ' (' . $callsign . ') logged out from the site, SimAddon token kept.', $logFile);
+} elseif (is_string($token) && $token !== '') {
+	logMsg('Logout from the site with an expired session, SimAddon token kept.', $logFile);
 }
 
 // Clear simaddon_token cookie
