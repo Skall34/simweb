@@ -1,1 +1,4 @@
 * text=auto
+# Scripts shell : toujours LF, sinon bash échoue sur un clone Windows (core.autocrlf=true)
+*.sh text eol=lf
+githooks/pre-push text eol=lf
