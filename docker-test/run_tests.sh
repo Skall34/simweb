@@ -25,8 +25,8 @@ check_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ok "$1"; else ko "$1 | 
 sq(){ docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SET FOREIGN_KEY_CHECKS=0; $1"; }
 
 echo "== 0. Démarrage de l'environnement docker =="
-docker compose up -d >/dev/null 2>&1
-for i in $(seq 1 40); do curl -s -o /dev/null "$BASE/api/api_getMissions.php" && break; sleep 2; done
+if ! UP=$(docker compose up -d 2>&1); then echo "!! docker compose up a échoué :"; printf '%s\n' "$UP" | tail -5; exit 1; fi
+for i in $(seq 1 60); do curl -s -o /dev/null "$BASE/api/api_getMissions.php" && break; sleep 2; done
 curl -s -o /dev/null "$BASE/api/api_getMissions.php" || { echo "!! serveur web injoignable sur $BASE"; exit 1; }
 
 echo "== 1. Préparation des données de test =="
@@ -748,6 +748,97 @@ rm -f "$CL" "$CL2"
 sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
 sq "DELETE FROM PILOTES WHERE callsign IN ('TSTPW1','TSTPW2')"
 rm -f "$CP"
+
+echo "== 20. Contrat SimAddon 6.1.1 / 6.1.2 : un vol complet, requêtes exactes de ces versions =="
+# Requêtes, champs et formats relevés dans le code des tags 6.1.1 et 6.1.2 (identiques pour ces appels).
+# Catalogue : _ia/tests/parcours.md (P1 à P11). Si un cas casse ici, SimAddon casse chez les pilotes.
+T=token-test-123
+# jget <chemin.a.b> : valeur JSON lue sur l'entrée (ABSENT si la clé manque)
+jget(){ php -r '$d=json_decode(stream_get_contents(STDIN),true); $v=$d; foreach(explode(".",$argv[1]) as $k){ if(!is_array($v)||!array_key_exists($k,$v)){echo "ABSENT";exit;} $v=$v[$k]; } echo is_bool($v)?($v?"true":"false"):(is_array($v)?"ARRAY":(string)$v);' -- "$1"; }
+# cles <liste> <clé>... : clés manquantes dans au moins un élément de la liste (OK si aucune)
+cles(){ php -r '$d=json_decode(stream_get_contents(STDIN),true); $l=$d[$argv[1]]??null; if(!is_array($l)||!$l){echo "LISTE VIDE OU ABSENTE";exit;} $m=[]; foreach(array_slice($argv,2) as $k){ foreach($l as $it){ if(!is_array($it)||!array_key_exists($k,$it)){$m[]=$k;break;} } } echo $m?implode(",",$m):"OK";' -- "$@"; }
+# scal <liste> : nombre de valeurs non scalaires (SimAddon lit chaque élément en Dictionary<string,string> : un objet ou un tableau imbriqué fait échouer TOUTE la liste)
+scal(){ php -r '$d=json_decode(stream_get_contents(STDIN),true); $l=$d[$argv[1]]??null; if(!is_array($l)||!$l){echo "LISTE VIDE OU ABSENTE";exit;} $n=0; foreach($l as $it){ foreach((array)$it as $v){ if($v!==null && !is_scalar($v)) $n++; } } echo $n;' -- "$1"; }
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID"
+sq "DELETE FROM LIGNES_REGULIERES WHERE icao_dep='$DEP1' AND icao_arr='$ARR1'"
+sq "INSERT INTO LIGNES_REGULIERES (icao_dep, icao_arr, type_ligne) VALUES ('$DEP1','$ARR1',1)"
+LID=$(sq "SELECT id FROM LIGNES_REGULIERES WHERE icao_dep='$DEP1' AND icao_arr='$ARR1'")
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, localisation='$DEP1' WHERE immat='F-TEST1'"
+sq "INSERT INTO RESERVATIONS (ligne_id,pilote_id,immat,statut) VALUES ($LID,$PID,'F-TEST1','reserved')"
+# P1 démarrage : session enregistrée (paramètre token et cookie, comme SiteConnection.CheckSession)
+U="$BASE/api/api_check_session.php?token=$T"
+check_eq "C1 check_session : HTTP 200" "200" "$(curl -s -o /dev/null -w '%{http_code}' -b "simaddon_token=$T" "$U")"
+B=$(curl -s -b "simaddon_token=$T" "$U")
+check_eq "C1b authenticated=true" "true" "$(printf '%s' "$B" | jget authenticated)"
+check_eq "C1c user.callsign lu par SimAddon" "TEST01" "$(printf '%s' "$B" | jget user.callsign)"
+check_eq "C1d jeton inconnu : HTTP 401 (SimAddon relance la connexion)" "401" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/api_check_session.php?token=jeton-inconnu")"
+# P3 données de démarrage
+B=$(curl -s "$BASE/api/api_getMissions.php?session_token=$T")
+check_eq "C2 missions : success" "true" "$(printf '%s' "$B" | jget success)"
+check_eq "C2b missions : champs lus par SimAddon" "OK" "$(printf '%s' "$B" | cles missions libelle active est_controle types_autorises)"
+check_eq "C2c missions : valeurs simples uniquement" "0" "$(printf '%s' "$B" | scal missions)"
+B=$(curl -s "$BASE/api/api_getFlotte.php?session_token=$T")
+check_eq "C3 flotte : success" "true" "$(printf '%s' "$B" | jget success)"
+check_eq "C3b flotte : champs lus par SimAddon" "OK" "$(printf '%s' "$B" | cles immats immat fleet_type etat en_vol status controle_a_faire)"
+check_eq "C3c flotte : valeurs simples uniquement" "0" "$(printf '%s' "$B" | scal immats)"
+B=$(curl -s "$BASE/api/api_getLastAirportUpdate.php?session_token=$T")
+check_eq "C4 date de mise à jour des aéroports : success" "true" "$(printf '%s' "$B" | jget success)"
+check_in "C4b champ last_update présent" "last_update" "$B"
+B=$(curl -s "$BASE/api/api_getAirports.php?session_token=$T")
+check_eq "C5 aéroports : success" "true" "$(printf '%s' "$B" | jget success)"
+check_eq "C5b aéroports : champs lus par SimAddon" "OK" "$(printf '%s' "$B" | cles aeroports ident name latitude_deg longitude_deg)"
+check_eq "C5c aéroports : valeurs simples uniquement (pistes en texte JSON)" "0" "$(printf '%s' "$B" | scal aeroports)"
+# P4 fret
+B=$(curl -s "$BASE/api/api_getFretByIcao.php?ICAO=$DEP1&session_token=$T")
+check_eq "C6 fret : success" "true" "$(printf '%s' "$B" | jget success)"
+f=$(printf '%s' "$B" | jget fret); if printf '%s' "$f" | grep -qE '^-?[0-9]+(\.[0-9]+)?$'; then ok "C6b fret numérique ($f)"; else ko "C6b fret numérique | obtenu=[$f]"; fi
+# P5 réservation détectée
+B=$(curl -s "$BASE/api/api_check_reservation.php?callsign=TEST01&session_token=$T")
+check_eq "C7 réservation : reserved=true" "true" "$(printf '%s' "$B" | jget reserved)"
+check_eq "C7b reservation.immat" "F-TEST1" "$(printf '%s' "$B" | jget reservation.immat)"
+check_eq "C7c reservation.icao_dep / icao_arr" "$DEP1-$ARR1" "$(printf '%s' "$B" | jget reservation.icao_dep)-$(printf '%s' "$B" | jget reservation.icao_arr)"
+# P6 décollage : réservation consommée (ReservationMgr, champs en camelCase)
+resa_sa(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/$1.php" --data-urlencode "callsign=TEST01" --data-urlencode "immat=F-TEST1" \
+    --data-urlencode "departureIcao=$DEP1" --data-urlencode "arrivalIcao=$ARR1" --data-urlencode "session_token=$T"; }
+r=$(resa_sa api_consume_reservation); check_in "C8 consume_reservation (format 6.1.x) -> HTTP 200" "HTTP200" "$r"
+check_eq "C8b réservation in_flight" "in_flight" "$(sq "SELECT statut FROM RESERVATIONS WHERE pilote_id=$PID AND ligne_id=$LID")"
+# P7 en vol : statut (FlightRecCtrl, coordonnées en culture invariante)
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_update_status.php" --data-urlencode "callsign=TEST01" --data-urlencode "plane=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "flying=1" --data-urlencode "arrival_icao=$ARR1" \
+    --data-urlencode "latitude=45.50000" --data-urlencode "longitude=4.50000" --data-urlencode "session_token=$T")
+check_in "C9 update_status en vol -> HTTP 200" "HTTP200" "$r"
+check_eq "C9b ligne Live_FLIGHTS créée" "1" "$(sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='TEST01'")"
+# P8 arrivée : envoi du vol, champs exacts de SaveFlightDialog ; heures ToShortTimeString et note ToString("0.00") dépendent de la langue de Windows
+TRACE='[{"Lat":45.72,"Long":4.94,"Alt":700,"Time":"2026-12-01T10:00:00+01:00"},{"Lat":45.9,"Long":5.1,"Alt":3500,"Time":"2026-12-01T10:20:00+01:00"}]'
+vol_sa(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+    --data-urlencode "departure_icao=$1" --data-urlencode "departure_fuel=500.00" --data-urlencode "departure_time=$3" \
+    --data-urlencode "arrival_icao=$2" --data-urlencode "arrival_fuel=420.00" --data-urlencode "arrival_time=$4" \
+    --data-urlencode "note_du_vol=$5" --data-urlencode "mission=Vol Libre" --data-urlencode "commentaire=Vol de contrat" \
+    --data-urlencode "payload=0.00" --data-urlencode "stall_ok=0" --data-urlencode "engine_cut_ok=0" --data-urlencode "tracegps=$TRACE" \
+    --data-urlencode "session_token=$T"; }
+NV=$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")
+NT=$(sq "SELECT COUNT(*) FROM TRACE_GPS")
+r=$(vol_sa "$DEP1" "$ARR1" "10:00" "11:05" "8,00"); check_in "C10 envoi du vol, Windows en français (10:00, note 8,00) -> succès" '"status":"success"' "$r"
+check_in "C10b HTTP 200" "HTTP200" "$r"
+check_eq "C10c vol enregistré" "$((NV+1))" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")"
+check_eq "C10d trace GPS enregistrée" "$((NT+1))" "$(sq "SELECT COUNT(*) FROM TRACE_GPS")"
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0 WHERE immat='F-TEST1'"
+r=$(vol_sa "$ARR1" "$DEP1" "2:10 PM" "3:15 PM" "8.00"); check_in "C11 envoi du vol, Windows en anglais (2:10 PM, note 8.00) -> succès" '"status":"success"' "$r"
+check_eq "C11b vol enregistré" "$((NV+2))" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")"
+# P9 fin de réservation
+r=$(resa_sa api_complete_reservation); check_in "C12 complete_reservation (format 6.1.x) -> HTTP 200" "HTTP200" "$r"
+check_eq "C12b réservation terminée" "completed" "$(sq "SELECT statut FROM RESERVATIONS WHERE pilote_id=$PID AND ligne_id=$LID")"
+# Réponse d'erreur lisible par SimAddon (InterpretFlightResponse : JSON avec status et message)
+r2=$(curl -s -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "callsign=TEST01" --data-urlencode "session_token=jeton-inconnu" \
+    --data-urlencode "immatriculation=F-TEST1" --data-urlencode "departure_icao=$DEP1" --data-urlencode "departure_fuel=500.00" --data-urlencode "departure_time=10:00" \
+    --data-urlencode "arrival_icao=$ARR1" --data-urlencode "arrival_fuel=420.00" --data-urlencode "arrival_time=11:05" --data-urlencode "payload=0.00" \
+    --data-urlencode "note_du_vol=8,00" --data-urlencode "mission=Vol Libre")
+check_eq "C13 refus : JSON status=error lisible par SimAddon" "error" "$(printf '%s' "$r2" | jget status)"
+check_in "C13b refus : message pour le pilote" "reconnectez-vous" "$(printf '%s' "$r2" | jget message)"
+sq "DELETE FROM Live_FLIGHTS WHERE Callsign='TEST01'"
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID"
+sq "DELETE FROM LIGNES_REGULIERES WHERE id=$LID"
+sq "UPDATE FLOTTE SET en_vol=0, status=0, etat=100, controle_a_faire=0 WHERE immat='F-TEST1'"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

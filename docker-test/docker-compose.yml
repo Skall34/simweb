@@ -17,6 +17,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+      # base neuve : l'import de install/sql_database prend plusieurs minutes
+      start_period: 15m
 
   web:
     build: .
