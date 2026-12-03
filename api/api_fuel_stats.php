@@ -26,8 +26,13 @@
     orthodromique (haversine, NM) entre aéroports de départ/arrivée et la durée.
  3. Agrège par fleet_type avec trim IQR des outliers (voir fonctions_fuel_stats.php).
 
- Utilisation :
- - Planificateur carburant desktop (repo skywings-fuel-planner) et futur plugin SimAddon.
+ Utilisation (deux appelants : toute évolution de la réponse doit être vérifiée des deux côtés) :
+ - Planificateur carburant desktop (repo skywings-fuel-planner).
+ - Onglet « Fuel » de SimAddon (plugins/FuelPlannerPlugin) : lit generated_at, units, fleet_types[] (id, label,
+   type, nb_vols, conso_kg_per_nm, conso_kg_per_h), global, prix_kg (ou prix_litre). Refuse toute la réponse
+   si elle contient "error", si fleet_types est absent ou si units.fuel ne vaut pas exactement "kg".
+   Copie locale : au plus une requête automatique par 24 h (nouvel essai 1 h après un échec), plus le bouton
+   manuel (une par minute) et au plus 3 rafraîchissements par session pour un type d'avion inconnu.
 
  Auteur :
  - Équipe de développement SimWeb

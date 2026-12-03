@@ -170,7 +170,7 @@ Vous pouvez modifier :
    ┌──────────────────────────────────────────────────┐
    │ F-GNSS - Cessna 172 Skyhawk                      │
    │ Localisation : LFLL (Lyon)                       │
-   │ Carburant : 479 L                                │
+   │ Carburant : 479 kg                               │
    │ État : 86% (Bon)                                 │
    │ [Réserver]                                       │
    └──────────────────────────────────────────────────┘
@@ -178,7 +178,7 @@ Vous pouvez modifier :
    ┌──────────────────────────────────────────────────┐
    │ F-GRHU - Beechcraft Baron 58                     │
    │ Localisation : LFPG (Paris CDG)                  │
-   │ Carburant : 412 L                                │
+   │ Carburant : 412 kg                               │
    │ État : 92% (Excellent)                           │
    │ [Réserver]                                       │
    └──────────────────────────────────────────────────┘
@@ -215,10 +215,10 @@ Vous pouvez modifier :
 | Pilote | SKY0042 (auto-rempli) | ✓ |
 | Immatriculation | F-GNSS | ✓ |
 | Départ (ICAO) | LFLL | ✓ |
-| Fuel départ | 750 L | ✓ |
+| Fuel départ | 750 kg | ✓ |
 | Date/heure départ | 21/12/2025 08:13 | ✓ |
 | Arrivée (ICAO) | LFST | ✓ |
-| Fuel arrivée | 479 L | ✓ |
+| Fuel arrivée | 479 kg | ✓ |
 | Date/heure arrivée | 21/12/2025 09:40 | ✓ |
 | Payload | 622 kg | Non |
 | Note du vol | 9 (1-10) | ✓ |
@@ -443,7 +443,7 @@ Si vous avez réservé un avion sur le site, SimAddon affiche :
    │ Destination : LFST (Strasbourg)     │
    │ Temps écoulé : 00:23:45             │
    │ Payload : 622 kg                    │
-   │ Carburant : 479 L (départ: 750 L)   │
+   │ Carburant : 479 kg (départ: 750 kg) │
    │ Note actuelle : 9/10                │
    └─────────────────────────────────────┘
    ```
@@ -476,7 +476,7 @@ Quand vous atterrissez et **arrêtez les moteurs** :
    │ Départ : LFLL 08:13                 │
    │ Arrivée : LFST 09:40                │
    │ Temps : 01:27:00                    │
-   │ Fuel : 750 L → 479 L (271 L)        │
+   │ Fuel : 750 kg → 479 kg (271 kg)     │
    │ Payload : 622 kg                    │
    │ Note : 9/10                         │
    │                                     │
@@ -670,11 +670,11 @@ Valeur revente : 150,000 × 0.9 − 40,000 = 95,000 EUR
 
 **Calcul coût :**
 ```
-Capacité totale : 500 L (depuis type appareil)
-Fuel actuel : 150 L
-À ajouter : 350 L
+Capacité totale : 500 kg (depuis type appareil)
+Fuel actuel : 150 kg
+À ajouter : 350 kg
 
-Prix litre : 0.88 EUR (depuis config)
+Prix au kg : 0.88 EUR (depuis config)
 Coût total : 350 × 0.88 = 308 EUR
 ```
 
@@ -682,7 +682,7 @@ Coût total : 350 × 0.88 = 308 EUR
 ```
 ✅ Plein effectué !
 Avion : F-GSKY
-Fuel : 150 L → 500 L
+Fuel : 150 kg → 500 kg
 Coût : 308 EUR
 ```
 
@@ -728,10 +728,10 @@ Coût : 17,500 EUR
 | **Nom** | Cessna 172 Skyhawk | Nom commercial |
 | **Catégorie** | Monomoteur | Monomoteur / Bimoteur / Turboprop / Jet |
 | **Capacité fret** | 200 kg | Charge utile maximum |
-| **Capacité carburant** | 200 L | Réservoir total |
+| **Capacité carburant** | 200 kg | Réservoir total |
 | **Coût horaire** | 100 EUR/h | Coût d'utilisation par heure de vol |
 | **Vitesse croisière** | 120 kt | Vitesse typique |
-| **Consommation moyenne** | 30 L/h | Fuel consommé par heure |
+| **Consommation moyenne** | 30 kg/h | Fuel consommé par heure |
 | **Image** | (upload) | Photo de l'appareil (optionnel) |
 
 **💡 Impact de la catégorie sur les revenus :**
@@ -891,7 +891,7 @@ Vol avec 622 kg sur 198 NM :
 
 | Variable | Valeur Défaut | Impact |
 |----------|---------------|--------|
-| `prix_litre_essence` | 0.88 EUR | Coût ravitaillement + calcul coût vol |
+| `prix_litre_essence` | 0.88 EUR/kg | Prix du carburant au kg (nom historique) : coût ravitaillement + calcul coût vol |
 | `assurance_base_mois` | 500 EUR | Coût assurance par défaut |
 | `salaire_base_heure` | 50 EUR | Base calcul salaires |
 | `taux_interet_credit` | 3.5% | Intérêts crédits avions |
@@ -905,7 +905,7 @@ Vol avec 622 kg sur 198 NM :
 
 **Augmenter prix_litre_essence (0.88 → 1.20) :**
 ```
-Vol consommant 271 L :
+Vol consommant 271 kg :
 Avant : 271 × 0.88 = 238.48 EUR
 Après : 271 × 1.20 = 325.20 EUR
 Impact : -86.72 EUR sur recette vol
@@ -1004,7 +1004,7 @@ Vol SKY0014 : LFLL → LFST (198 NM)
 Avion : F-GNSS (Cessna 172 - Monomoteur)
 Payload : 622 kg
 Temps vol : 01:27:00 (1.45h)
-Carburant : 271 L
+Carburant : 271 kg
 Note : 9/10
 Mission : Vol libre (majoration 1.0)
 
@@ -1013,7 +1013,7 @@ REVENUS :
        = 616.38 EUR
 
 COÛTS :
-  Carburant : 271 L × 0.88 EUR/L
+  Carburant : 271 kg × 0.88 EUR/kg
             = 238.48 EUR
   
   Appareil : 100 EUR/h × 1.45h × 0.7 (coef note 9)
@@ -1041,7 +1041,7 @@ Vol : LFPG → LFMN (425 NM)
 Avion : King Air 350 (Turboprop)
 Payload : 1,200 kg
 Temps : 02:15:00 (2.25h)
-Fuel : 450 L
+Fuel : 450 kg
 Note : 10/10
 Mission : Fret commercial (×1.2)
 

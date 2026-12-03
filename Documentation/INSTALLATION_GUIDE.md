@@ -504,7 +504,7 @@ mysql -u va_user -p va_database
 **Insérer variables de configuration :**
 ```sql
 INSERT INTO VARIABLES_CONFIG (cle, valeur, description, type) VALUES
-('prix_litre_essence', '0.88', 'Prix du litre d''essence en EUR', 'float'),
+('prix_litre_essence', '0.88', 'Prix du carburant au kg en EUR (nom historique)', 'float'),
 ('assurance_base_mois', '500', 'Assurance mensuelle de base en EUR', 'int'),
 ('salaire_base_heure', '50', 'Salaire de base par heure de vol en EUR', 'int'),
 ('taux_interet_credit', '3.5', 'Taux d''intérêt annuel pour crédits (%)', 'float');
@@ -597,10 +597,10 @@ Exemples :
 
 | Nom | Catégorie | Capacité Fret | Capacité Fuel | Coût Horaire | Vitesse Croisière |
 |-----|-----------|---------------|---------------|--------------|-------------------|
-| Cessna 172 | Monomoteur | 200 kg | 200 L | 100 EUR/h | 120 kt |
-| Beechcraft Baron | Bimoteur | 500 kg | 500 L | 200 EUR/h | 180 kt |
-| King Air 350 | Turboprop | 1200 kg | 1500 L | 500 EUR/h | 250 kt |
-| Citation CJ4 | Jet | 800 kg | 2500 L | 1000 EUR/h | 400 kt |
+| Cessna 172 | Monomoteur | 200 kg | 200 kg | 100 EUR/h | 120 kt |
+| Beechcraft Baron | Bimoteur | 500 kg | 500 kg | 200 EUR/h | 180 kt |
+| King Air 350 | Turboprop | 1200 kg | 1500 kg | 500 EUR/h | 250 kt |
+| Citation CJ4 | Jet | 800 kg | 2500 kg | 1000 EUR/h | 400 kt |
 
 ### 2. Acheter Premier Avion
 

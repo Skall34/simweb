@@ -227,7 +227,7 @@ CREATE TABLE FLOTTE (
   immat VARCHAR(20) UNIQUE NOT NULL,         -- F-ABCD, N12345
   type_id INT NOT NULL,                      -- FK → FLEET_TYPE
   localisation VARCHAR(10),                  -- Code ICAO actuel
-  fuel_actuel INT DEFAULT 0,                 -- Litres restants
+  fuel_actuel INT DEFAULT 0,                 -- Kg restants
   etat INT DEFAULT 100,                      -- Usure (100% = neuf)
   actif TINYINT DEFAULT 1,                   -- Avion disponible ?
   prix_achat DECIMAL(15,2),                  -- Prix d'achat initial
@@ -251,8 +251,8 @@ CREATE TABLE CARNET_DE_VOL_GENERAL (
   appareil_id INT NOT NULL,                  -- FK → FLOTTE
   depart VARCHAR(10) NOT NULL,               -- Code ICAO
   destination VARCHAR(10) NOT NULL,          -- Code ICAO
-  fuel_depart DECIMAL(10,2),                 -- Litres départ
-  fuel_arrivee DECIMAL(10,2),                -- Litres arrivée
+  fuel_depart DECIMAL(10,2),                 -- Kg départ
+  fuel_arrivee DECIMAL(10,2),                -- Kg arrivée
   payload DECIMAL(10,2),                     -- Kg fret
   heure_depart TIME,                         -- HH:MM:SS
   heure_arrivee TIME,                        -- HH:MM:SS
@@ -315,7 +315,7 @@ CREATE TABLE VARIABLES_CONFIG (
 );
 
 -- Exemples de variables :
--- prix_litre_essence: 0.88
+-- prix_litre_essence: 0.88  (prix au kg malgré le nom historique, M-12)
 -- assurance_base_mois: 500
 -- salaire_base_heure: 50
 -- etc.
@@ -356,10 +356,10 @@ Tous les endpoints sont dans le dossier `api/` et retournent du JSON.
   'callsign'         => 'SKY0014',           // REQUIS
   'immatriculation'  => 'F-GNSS',            // REQUIS
   'departure_icao'   => 'LFLL',              // REQUIS
-  'departure_fuel'   => '750',               // REQUIS (litres)
+  'departure_fuel'   => '750',               // REQUIS (kg)
   'departure_time'   => '2025-12-21T08:13',  // REQUIS (ISO 8601)
   'arrival_icao'     => 'LFST',              // REQUIS
-  'arrival_fuel'     => '479',               // REQUIS (litres)
+  'arrival_fuel'     => '479',               // REQUIS (kg)
   'arrival_time'     => '2025-12-21T09:40',  // REQUIS
   'payload'          => '622',               // REQUIS (kg)
   'note_du_vol'      => '9',                 // REQUIS (1-10)
@@ -613,7 +613,7 @@ function calculerRevenuNetVol(
     $temps_vol,            // HH:MM:SS
     $distance,             // NM (nautical miles)
     $majoration_mission,   // Coefficient (1.0 à 2.0)
-    $carburant,            // Litres consommés
+    $carburant,            // Kg consommés (unité envoyée par SimAddon)
     $note,                 // Note vol (1-10)
     $cout_horaire,         // EUR/heure (depuis FLEET_TYPE)
     $immat                 // Immatriculation avion
@@ -658,9 +658,9 @@ $revenu_brut = ($payload * $prix_kg_fret * $distance * $majoration_mission * $bo
 // Exemple: 622kg * 8EUR/kg * 198NM * 1.0 * 1.0 / 1000 = 985.63 EUR
 
 // 6. CALCUL COUTS
-$prix_litre_essence = getVariableConfig('prix_litre_essence'); // 0.88 EUR
+$prix_litre_essence = getVariableConfig('prix_litre_essence'); // 0.88 EUR par kg (nom historique)
 $cout_carburant = $carburant * $prix_litre_essence;
-// Exemple: 271L * 0.88 = 238.48 EUR
+// Exemple: 271 kg * 0.88 = 238.48 EUR
 
 $cout_appareil = $cout_horaire * $heures * $coef_note;
 // Exemple: 1000 EUR/h * 1.45h * 0.7 = 1015 EUR
