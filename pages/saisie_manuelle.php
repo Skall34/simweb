@@ -7,12 +7,16 @@ require_once __DIR__ . '/../includes/fonctions_financieres.php';
 require_once __DIR__ . '/../includes/fonctions_importer_vol.php';
 require_once __DIR__ . '/../includes/fonctions_controle_vol.php';
 require_once __DIR__ . '/../includes/calcul_cout.php';
+require_once __DIR__ . '/../lang.php';
 
 $logFile = __DIR__ . '/../scripts/logs/importer_vol_manual.log';
 $mailSummaryEnabled = true; // activer/désactiver l'envoi du mail récapitulatif
 
 $erreurs = [];
 $success = false;
+// Un départ plus ancien que ce nombre de jours doit être confirmé (erreur de mois ou d'année à la saisie)
+$joursMaxSansConfirmation = 7;
+$dateAncienne = false;
 
 // Récupérer les callsigns et missions pour les listes déroulantes
 $stmt = $pdo->query("SELECT callsign FROM PILOTES WHERE actif=1 ORDER BY callsign");
@@ -40,7 +44,8 @@ $form = [
     'note_du_vol' => '',
     'mission' => '',
     'stall_ok' => '',
-    'engine_cut_ok' => ''
+    'engine_cut_ok' => '',
+    'confirm_date_ancienne' => ''
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -96,6 +101,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if ($dt_arr > $now) {
                     $erreurs[] = "La date/heure d'arrivée ne peut pas être postérieure au moment présent.";
+                }
+                $limiteAnciennete = (clone $now)->modify("-{$joursMaxSansConfirmation} days");
+                if ($dt_dep < $limiteAnciennete && empty($form['confirm_date_ancienne'])) {
+                    $dateAncienne = true;
+                    $erreurs[] = t('saisie_manuelle_date_ancienne', ['n' => $joursMaxSansConfirmation]);
                 }
             }
         }
@@ -242,6 +252,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+// Formulaire vierge (première visite, réinitialisation, vol enregistré) : dates pré-remplies avec maintenant
+if ($form['departure_datetime'] === '' && $form['arrival_datetime'] === '') {
+    $form['departure_datetime'] = $form['arrival_datetime'] = date('Y-m-d\TH:i');
+}
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/menu_logged.php';
 ?>
@@ -305,6 +319,11 @@ include __DIR__ . '/../includes/menu_logged.php';
                 <label for="arrival_datetime"><?= t('saisie_manuelle_arrivee_datetime') ?></label>
                 <input type="datetime-local" name="arrival_datetime" id="arrival_datetime" value="<?= htmlspecialchars($form['arrival_datetime']) ?>" required class="form-input">
             </div>
+            <?php if ($dateAncienne || !empty($form['confirm_date_ancienne'])): ?>
+            <div class="form-group">
+                <label><input type="checkbox" name="confirm_date_ancienne" value="1" <?= !empty($form['confirm_date_ancienne']) ? 'checked' : '' ?>> <?= htmlspecialchars(t('saisie_manuelle_confirm_date_ancienne', ['n' => $joursMaxSansConfirmation])) ?></label>
+            </div>
+            <?php endif; ?>
             <div class="form-group">
                 <label for="payload"><?= t('saisie_manuelle_payload') ?></label>
                 <input type="number" name="payload" id="payload" min="0" step="1" value="<?= htmlspecialchars($form['payload']) ?>" class="form-input">

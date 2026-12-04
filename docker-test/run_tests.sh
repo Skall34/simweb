@@ -22,6 +22,7 @@ ok(){ PASS=$((PASS+1)); printf '  OK   %s\n' "$1"; }
 ko(){ FAIL=$((FAIL+1)); printf '  KO   %s\n' "$1"; }
 check_eq(){ if [ "$2" = "$3" ]; then ok "$1"; else ko "$1 | attendu=[$2] obtenu=[$3]"; fi; }
 check_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ok "$1"; else ko "$1 | [$2] absent de: $(printf '%s' "$3" | head -c 200)"; fi; }
+not_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ko "$1 | [$2] présent"; else ok "$1"; fi; }
 sq(){ docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SET FOREIGN_KEY_CHECKS=0; $1"; }
 
 echo "== 0. Démarrage de l'environnement docker =="
@@ -117,14 +118,45 @@ check_eq "W2 login TEST01/testpw -> 302" "302" "$code"
 page=$(curl -s -b "$CJ" "$BASE/pages/saisie_manuelle.php")
 check_eq "W3 GET saisie_manuelle.php (logué) -> 200" "200" "$(curl -s -b "$CJ" -o /dev/null -w '%{http_code}' "$BASE/pages/saisie_manuelle.php")"
 check_in "W4 la page embarque les data-types (filtre JS avion->missions)" "data-types" "$page"
-sm(){ curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" \
+# date du vol : hier par défaut (la page refuse sans confirmation un départ de plus de 7 jours)
+DSM=$(date -d '-1 day' +%Y-%m-%d)
+sm(){ d="${6:-$DSM}"; curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" \
   --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=$1" \
   --data-urlencode "departure_icao=$2" --data-urlencode "arrival_icao=$3" \
   --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" \
-  --data-urlencode "departure_datetime=2026-06-01T10:00" --data-urlencode "arrival_datetime=2026-06-01T11:00" \
-  --data-urlencode "payload=$4" --data-urlencode "note_du_vol=8" --data-urlencode "mission=$5"; }
+  --data-urlencode "departure_datetime=${d}T10:00" --data-urlencode "arrival_datetime=${d}T11:00" \
+  --data-urlencode "payload=$4" --data-urlencode "note_du_vol=8" --data-urlencode "mission=$5" "${@:7}"; }
+check_in "W4b date de départ pré-remplie avec aujourd'hui" "id=\"departure_datetime\" value=\"$(date +%Y-%m-%d)T" "$page"
+check_in "W4c date d'arrivée pré-remplie avec aujourd'hui" "id=\"arrival_datetime\" value=\"$(date +%Y-%m-%d)T" "$page"
 r=$(sm F-TEST1 "$DEP2" "$ARR1" 1000 "Op Liner"); check_in "W5 saisie manuelle: mission incompatible -> erreur affichée" "incompatible" "$r"
 r=$(sm F-TEST1 "$DEP1" "$ARR2" 1100 "Vol Libre"); check_in "W6 saisie manuelle: vol valide -> succès" "Vol ajouté avec succès" "$r"
+# départ de plus de 7 jours (erreur de mois du 04/12/2026, SKY2802) : refus tant que la date n'est pas confirmée
+DOLD=$(date -d '-35 days' +%Y-%m-%d)
+nbt01(){ sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL c JOIN PILOTES p ON p.id=c.pilote_id WHERE p.callsign='TEST01' ${1:-}"; }
+nbav=$(nbt01)
+r=$(sm F-TEST1 "$DEP1" "$ARR2" 1210 "Vol Libre" "$DOLD"); check_in "W6b départ > 7 jours sans confirmation -> refusé" "plus de 7 jours" "$r"
+check_in "W6c la case de confirmation de date apparaît" 'name="confirm_date_ancienne"' "$r"
+check_eq "W6d vol non enregistré" "$nbav" "$(nbt01)"
+check_in "W6d2 la date saisie par le pilote est gardée (pas remplacée par aujourd'hui)" "id=\"departure_datetime\" value=\"${DOLD}T10:00\"" "$r"
+# limite : 8 jours (juste au-delà des 7) refusé ; case cochée + autre erreur : la case reste affichée et cochée
+r=$(sm F-TEST1 "$DEP1" "$ARR2" 1212 "Vol Libre" "$(date -d '-8 days' +%Y-%m-%d)"); check_in "W6d3 départ à 8 jours sans confirmation -> refusé" "plus de 7 jours" "$r"
+r=$(sm F-TEST1 "$DEP1" "ZZ" 1214 "Vol Libre" "$DOLD" --data-urlencode "confirm_date_ancienne=1"); check_in "W6d4 case cochée + autre erreur -> case toujours affichée et cochée" 'name="confirm_date_ancienne" value="1" checked' "$r"
+not_in "W6d5 date confirmée : pas de message de date ancienne" "remonte à plus de" "$r"
+# message et case traduits, {n} remplacé (EN puis ES), puis retour en français pour la suite
+for lg in "en|more than 7 days ago|I confirm the departure date (flight more than 7 days ago)" "es|hace más de 7 días|Confirmo la fecha de salida (vuelo de hace más de 7 días)"; do
+  IFS='|' read -r l m c <<< "$lg"
+  r=$(curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php?lang=$l" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR2" --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" \
+    --data-urlencode "departure_datetime=${DOLD}T10:00" --data-urlencode "arrival_datetime=${DOLD}T11:00" --data-urlencode "payload=1216" --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre")
+  check_in "W6d6 [$l] message de date ancienne traduit" "$m" "$r"; check_in "W6d7 [$l] case de confirmation traduite" "$c" "$r"
+done
+curl -s -o /dev/null -b "$CJ" "$BASE/pages/saisie_manuelle.php?lang=fr"
+check_eq "W6d8 aucun vol enregistré par les refus W6b à W6d7" "$nbav" "$(nbt01)"
+r=$(sm F-TEST1 "$DEP1" "$ARR2" 1220 "Vol Libre" "$DOLD" --data-urlencode "confirm_date_ancienne=1"); check_in "W6e départ > 7 jours confirmé -> succès" "Vol ajouté avec succès" "$r"
+not_in "W6e2 après le vol enregistré, la case de confirmation disparaît" 'name="confirm_date_ancienne"' "$r"
+check_eq "W6f vol enregistré à la date saisie" "1" "$(nbt01 "AND DATE(c.date_vol)='$DOLD'")"
+r=$(sm F-TEST1 "$DEP1" "$ARR2" 1230 "Vol Libre" "$(date -d '-6 days' +%Y-%m-%d)"); check_in "W6g départ à 6 jours -> accepté sans confirmation" "Vol ajouté avec succès" "$r"
+r=$(curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "reset=1"); check_in "W6h après Réinitialiser, date pré-remplie avec aujourd'hui" "id=\"departure_datetime\" value=\"$(date +%Y-%m-%d)T" "$r"
 sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
 r=$(curl -s -b "$CJ" "$BASE/pages/fleet.php");         check_in "W7 fleet.php affiche le badge contrôle à faire" "Contrôle post-maintenance à effectuer" "$r"
 r=$(curl -s -b "$CJ" "$BASE/admin/admin_missions.php"); check_in "W8 admin_missions.php affiche les cases types_autorises" "types_autorises" "$r"
@@ -172,7 +204,6 @@ fl=$(immats '')
 check_in "M7 F-TEST3 présent dans api_getFlotte (sélectionnable ACARS)" "F-TEST3" "$fl"
 
 echo "== 8. Sécurité : paramètre lang et échappement (rapport_grades) =="
-not_in(){ if printf '%s' "$3" | grep -qF -- "$2"; then ko "$1 | [$2] présent"; else ok "$1"; fi; }
 CL=$(mktemp); CA=$(mktemp)
 r=$(curl -s "$BASE/index.php?lang=../api/api_getMissions"); not_in "S1 ?lang=../ n'inclut pas un autre fichier PHP" '"missions"' "$r"
 check_in "S1b repli sur le français" '<html lang="fr">' "$r"

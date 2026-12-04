@@ -225,6 +225,11 @@ Vous pouvez modifier :
 | Mission | Vol libre | ✓ |
 | Commentaire | Vol parfait, temps clair | Non |
 
+**Dates :**
+- À l'ouverture de la page (et après « Réinitialiser » ou un vol enregistré), les dates de départ et d'arrivée sont pré-remplies avec l'heure actuelle du site : corrigez-les avec les heures réelles du vol.
+- Les dates ne peuvent pas être dans le futur, et le départ doit précéder l'arrivée.
+- Un départ datant de plus de 7 jours est refusé une première fois, pour éviter une erreur de mois ou d'année. Une case « Je confirme la date de départ » apparaît alors sous les dates : cochez-la si la date est correcte, puis validez à nouveau.
+
 **Calculs automatiques :**
 - Temps de vol (différence départ/arrivée)
 - Consommation carburant
