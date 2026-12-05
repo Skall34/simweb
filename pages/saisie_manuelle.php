@@ -354,7 +354,7 @@ include __DIR__ . '/../includes/menu_logged.php';
             </div>
             <div class="form-group" style="display:flex;gap:1em;">
                 <button type="submit" class="btn"><?= t('saisie_manuelle_add') ?></button>
-                <button type="submit" name="reset" value="1" class="btn btn-reset"><?= t('saisie_manuelle_reset') ?></button>
+                <button type="submit" name="reset" value="1" class="btn btn-reset" formnovalidate><?= t('saisie_manuelle_reset') ?></button>
             </div>
         </form>
     </div>

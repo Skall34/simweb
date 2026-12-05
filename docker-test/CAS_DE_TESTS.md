@@ -13,6 +13,8 @@ Le script fait foi : chaque cas y porte un code (`F1`, `A6`, `L4`...) et un libe
 
 Le premier passage crée `docker-test/config.ini` depuis `config.ini.example` (valeurs fictives).
 Le conteneur web monte le dépôt lui-même : les logs du site (`scripts/logs/`) reçoivent les traces des tests.
+Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers) et 21 (sonde mail).
+Durée normale : environ 3 minutes. Une section 14 qui dure plusieurs minutes signale un faux SMTP injoignable (cas `C1m`).
 
 ## Quand elle tourne
 - `githooks/pre-push` la lance dès qu'un push contient un fichier `.php`, `.sql`, `.ini` ou un fichier de `docker-test/`.

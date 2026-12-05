@@ -157,6 +157,17 @@ not_in "W6e2 après le vol enregistré, la case de confirmation disparaît" 'nam
 check_eq "W6f vol enregistré à la date saisie" "1" "$(nbt01 "AND DATE(c.date_vol)='$DOLD'")"
 r=$(sm F-TEST1 "$DEP1" "$ARR2" 1230 "Vol Libre" "$(date -d '-6 days' +%Y-%m-%d)"); check_in "W6g départ à 6 jours -> accepté sans confirmation" "Vol ajouté avec succès" "$r"
 r=$(curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "reset=1"); check_in "W6h après Réinitialiser, date pré-remplie avec aujourd'hui" "id=\"departure_datetime\" value=\"$(date +%Y-%m-%d)T" "$r"
+# Réinitialiser ne doit pas déclencher la validation du navigateur (champs required vides : popup, envoi bloqué ; JF 05/12)
+check_in "W6i bouton Réinitialiser envoyé sans validation des champs obligatoires" "formnovalidate" "$(printf '%s' "$page" | grep 'name="reset"')"
+# garde-fous : le bouton Ajouter garde la validation ; Réinitialiser envoyé par le navigateur avec un formulaire rempli (tous les champs + reset) n'enregistre rien et vide les champs
+not_in "W6i2 bouton Ajouter toujours validé par le navigateur" "formnovalidate" "$(printf '%s' "$page" | grep 'type="submit"' | grep -v 'name="reset"')"
+nbav=$(nbt01)
+r=$(curl -s -b "$CJ" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR2" --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" \
+    --data-urlencode "departure_datetime=$(date +%Y-%m-%d)T10:00" --data-urlencode "arrival_datetime=$(date +%Y-%m-%d)T11:00" --data-urlencode "payload=1240" \
+    --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre" --data-urlencode "reset=1")
+check_eq "W6i3 Réinitialiser sur un formulaire rempli : aucun vol enregistré" "$nbav" "$(nbt01)"
+check_in "W6i4 Réinitialiser sur un formulaire rempli : ICAO départ vidé" 'id="departure_icao" maxlength="4" value=""' "$r"
 sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
 r=$(curl -s -b "$CJ" "$BASE/pages/fleet.php");         check_in "W7 fleet.php affiche le badge contrôle à faire" "Contrôle post-maintenance à effectuer" "$r"
 r=$(curl -s -b "$CJ" "$BASE/admin/admin_missions.php"); check_in "W8 admin_missions.php affiche les cases types_autorises" "types_autorises" "$r"
@@ -454,10 +465,19 @@ r=$(volh 9999 "10:00" "11:00" 50 4242); check_in "X6 renvoi du même vol ensuite
 
 echo "== 14. Crons financiers : pas de double exécution (M-04) =="
 cli(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php "/var/www/html/scripts/$1" "${@:2}" 2>&1; }
+# Faux SMTP (fake_smtp.py) dans l'espace réseau du conteneur web, sur localhost:25 (smtp du config.ini local) :
+# sans lui, chaque mail récapitulatif fait 10 essais et ~2 min d'attente (10 min perdues sur cette section). Tests seuls.
+docker rm -f simweb-smtp-cron >/dev/null 2>&1
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-cron --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" python:3.12-alpine python -u /s/fake_smtp.py 25 >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-cron python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
 nbass(){ sq "SELECT COUNT(*) FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"; }
 sq "DELETE FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"
+T14=$(date +%s)
 cli assurance_mensuelle.php >/dev/null
 check_eq "C1 1er lancement de l'assurance : 1 prélèvement" "1" "$(nbass)"
+# garde-fou de durée : si le faux SMTP ne répond pas, le cron attend ~2 min et la batterie redevient lente
+check_eq "C1m mail récapitulatif parti sans attente (faux SMTP joignable)" "oui" "$([ $(( $(date +%s) - T14 )) -lt 30 ] && echo oui || echo non)"
 out=$(cli assurance_mensuelle.php)
 check_eq "C2 2e lancement le même mois : rien de plus" "1" "$(nbass)"
 check_in "C2b message clair" "déjà prélevée" "$out"
@@ -491,6 +511,7 @@ check_in "C6c message clair" "déjà versé" "$out"
 if [ "$REV1" != "$REV0" ]; then ok "C7 le 1er paiement a bien augmenté les revenus ($REV0 -> $REV1)"; else ko "C7 revenus inchangés au 1er paiement ($REV0)"; fi
 check_eq "C8 salaire du mois précédent intact (pas pris pour celui-ci)" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$MOISVOL'")"
 sq "DELETE FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement IN ('$PERIODE','$MOISVOL')"
+docker rm -f simweb-smtp-cron >/dev/null 2>&1
 
 echo "== 15. G-11 droits super-admin, G-09 formulaires venant d'un autre site =="
 sq "DELETE FROM PILOTES WHERE callsign IN ('SKY0707','TSTADM','TSTPIL')"

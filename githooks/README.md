@@ -15,7 +15,7 @@ Avant chaque push (branche **ou tag**) :
 2. si le push contient un fichier `.php`, `.sql`, `.ini` ou un fichier de
    `docker-test/`, lance la batterie de non-régression du site
    `docker-test/run_tests.sh` (Docker Desktop doit être démarré, environ
-   10 minutes). Mode d'emploi : `docker-test/CAS_DE_TESTS.md`.
+   3 minutes). Mode d'emploi : `docker-test/CAS_DE_TESTS.md`.
 
 Si un test échoue, le push est annulé.
 Bypass exceptionnel : `git push --no-verify`.
