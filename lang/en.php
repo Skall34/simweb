@@ -1819,6 +1819,12 @@ Total maintenance cost: 1,000.00 €
     'script_rotate_mail_archived' => 'Archived files:',
     'script_rotate_mail_no_archive' => 'No log files archived this month.',
     'script_rotate_mail_deleted' => 'Deleted archives (older than 1 year):',
+    'script_rotate_mail_errors' => 'Errors (files left unchanged):',
+    'script_rotate_err_open' => 'cannot open file',
+    'script_rotate_err_lock' => 'cannot lock file',
+    'script_rotate_err_zip_open' => 'archive :zip: cannot open (code :code)',
+    'script_rotate_err_zip_write' => 'archive :zip: cannot write',
+    'script_rotate_err_rewrite' => 'current month lines not rewritten (check disk space)',
 
     // Flight details (tableau_vols.php modal)
     'vol_detail_id' => 'Flight ID',

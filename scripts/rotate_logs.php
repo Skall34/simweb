@@ -5,37 +5,41 @@
  Emplacement : scripts/
 
  Description :
- Script autonome de rotation des logs pour le dossier scripts/logs/.
- Archive chaque mois les fichiers .log (sauf rotate_logs.log) dont la date de modification correspond au mois précédent, dans une archive zip nommée logs_YYYY-MM.zip.
- Supprime les archives zip de plus d'un an.
- Toutes les opérations et erreurs sont tracées dans scripts/logs/rotate_logs.log via logMsg().
- Un mail récapitulatif est envoyé à l'admin à la fin de l'exécution, listant les fichiers archivés et supprimés.
+ Rotation mensuelle des logs du dossier scripts/logs/.
+ Chaque ligne d'un fichier .log (sauf rotate_logs.log) datée d'un mois passé part dans l'archive de son mois,
+ logs_AAAA-MM.zip, sous le nom du fichier. Les lignes du mois en cours restent dans le fichier.
+ Un fichier dont toutes les lignes sont anciennes est vidé (il n'est pas supprimé : voir plus bas).
+ Supprime les archives zip de plus d'un an. Trace dans scripts/logs/rotate_logs.log, puis mail récapitulatif à l'admin.
 
  Fonctionnement :
- - Recherche tous les fichiers .log du dossier scripts/logs/ (hors rotate_logs.log).
- - Archive ceux dont la date de modification est dans le mois précédent.
- - Supprime les archives zip de plus d'un an.
- - Logue chaque étape et envoie un mail récapitulatif.
+ - Une ligne qui ne commence pas par une date (bloc de plusieurs lignes, ligne vide) suit la ligne datée qui la précède.
+ - Les logs actifs sont découpés aussi (avant le 05/12/2026, seuls les fichiers non modifiés le mois écoulé
+   étaient archivés : importer_vol_direct.log, maintenance.log, login.log... grossissaient sans fin).
+ - Le fichier est verrouillé (flock) pendant la découpe : logMsg() écrit avec LOCK_EX, une ligne écrite à ce moment
+   attend la fin de la découpe au lieu d'être perdue. Pour la même raison, un fichier vidé n'est pas supprimé.
+ - Si l'archive du mois existe déjà, les lignes sont ajoutées à la suite de ce qu'elle contient. Relancé, le script
+   ne trouve plus rien à archiver ; si une exécution s'est arrêtée entre l'archive et la découpe, les lignes déjà
+   archivées ne sont pas ajoutées une seconde fois.
+ - En cas d'échec de l'archive, le fichier n'est pas modifié.
+ - Première exécution après une longue interruption : les mois en retard sont rattrapés, une archive par mois.
 
  Utilisation :
- - À lancer en tâche planifiée (cron) en début de chaque mois.
- - Vérifier le log rotate_logs.log ou le mail en cas d'anomalie.
-
- Auteur :
- - Automatisé avec GitHub Copilot
+ - Tâche planifiée en début de mois (prod OVH : le 1er à 04:14, après les crons mensuels).
+ - Vérifier rotate_logs.log ou le mail en cas d'anomalie.
+ - Tests : docker-test/run_tests.sh, section 22.
 -------------------------------------------------------------
 */
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/mail_utils.php';
+require_once __DIR__ . '/../lang.php'; // t() pour le mail récapitulatif (absent avant le 05/12/2026 : le script s'arrêtait en erreur au mail)
 
-// Dossier logs à traiter : uniquement scripts/logs/
-// Variables pour le mail récap
 $logDir = __DIR__ . '/logs/';
 $logFile = $logDir . 'rotate_logs.log';
 $mailSummaryEnabled = true;
 $archivedFiles = [];
 $deletedArchives = [];
+$errors = [];
 logMsg('[TRACE] Démarrage de la rotation des logs', $logFile);
 if (!is_dir($logDir)) {
     $msg = "Dossier logs introuvable: $logDir";
@@ -44,48 +48,127 @@ if (!is_dir($logDir)) {
     exit;
 }
 
-// Détermination de la période à archiver (mois précédent)
-$lastMonth = date("Y-m", strtotime("first day of last month"));
-$zipFile = $logDir . "logs_" . $lastMonth . ".zip";
-if (!file_exists($zipFile)) {
-    // On prend tous les .log sauf rotate_logs.log, dont la date de modif est dans le mois précédent
-    $allLogs = glob($logDir . "*.log");
-    $files = array_filter($allLogs, function($f) use ($logFile, $lastMonth) {
-        if (basename($f) === basename($logFile)) return false;
-        $ts = filemtime($f);
-        $fileMonth = date("Y-m", $ts);
-        return $fileMonth === $lastMonth;
-    });
-    logMsg("[TRACE] Fichiers logs à archiver pour $lastMonth (par date de modif): " . implode(', ', $files), $logFile);
-    if (!empty($files)) {
-        $zip = new ZipArchive();
-        if ($zip->open($zipFile, ZipArchive::CREATE) === TRUE) {
-            foreach ($files as $file) {
-                $zip->addFile($file, basename($file));
-                $archivedFiles[] = basename($file);
-            }
-            $zip->close();
-            foreach ($files as $file) {
-                unlink($file);
-            }
-            $msg = "Archive créée: $zipFile";
-            logMsg($msg, $logFile);
-            echo "$msg\n";
-        } else {
-            $msg = "Erreur: impossible de créer l’archive $zipFile";
-            logMsg($msg, $logFile);
-            echo "$msg\n";
+$currentMonth = date('Y-m');
+
+/**
+ * Découpe un fichier de log : renvoie [lignes par mois passé, lignes à garder].
+ * Les lignes sans date suivent la ligne datée qui les précède ; celles d'avant la première date suivent la première date.
+ */
+function decouperLog($fh, $currentMonth) {
+    $old = [];
+    $keep = '';
+    $month = null;
+    $avant = '';
+    while (($line = fgets($fh)) !== false) {
+        if (preg_match('/^\[?(\d{4}-\d{2})-\d{2}/', $line, $m)) {
+            $month = $m[1];
         }
-    } else {
-        logMsg("[TRACE] Aucun fichier à archiver pour $lastMonth", $logFile);
+        if ($month === null) {
+            $avant .= $line;
+            continue;
+        }
+        if ($avant !== '') {
+            $line = $avant . $line;
+            $avant = '';
+        }
+        if ($month < $currentMonth) {
+            $old[$month] = ($old[$month] ?? '') . $line;
+        } else {
+            $keep .= $line;
+        }
     }
-} else {
-    logMsg("[TRACE] Archive déjà existante pour $lastMonth : $zipFile", $logFile);
+    // fichier sans aucune date : on n'y touche pas
+    $keep .= $avant;
+    return [$old, $keep];
 }
-// Suppression des archives de plus d'un an
+
+/**
+ * Ajoute $texte à l'entrée $nom de l'archive du mois. Renvoie true si c'est fait (ou déjà fait).
+ * En cas d'échec : $erreur pour le log (français), $erreurMail pour le mail (traduit).
+ */
+function ajouterArchive($zipFile, $nom, $texte, &$erreur, &$erreurMail) {
+    $zip = new ZipArchive();
+    $r = $zip->open($zipFile, ZipArchive::CREATE);
+    if ($r !== true) {
+        $erreur = "ouverture impossible (code $r)";
+        $erreurMail = t('script_rotate_err_zip_open', ['zip' => basename($zipFile), 'code' => $r]);
+        return false;
+    }
+    $existant = $zip->getFromName($nom);
+    if ($existant !== false && $existant !== '' && str_ends_with($existant, $texte)) {
+        $zip->close(); // déjà archivé par une exécution interrompue
+        return true;
+    }
+    if ($existant !== false && $existant !== '' && !str_ends_with($existant, "\n")) {
+        $existant .= "\n";
+    }
+    $zip->addFromString($nom, ($existant === false ? '' : $existant) . $texte);
+    if (!$zip->close()) {
+        $erreur = 'écriture impossible';
+        $erreurMail = t('script_rotate_err_zip_write', ['zip' => basename($zipFile)]);
+        return false;
+    }
+    return true;
+}
+
+foreach (glob($logDir . '*.log') as $f) {
+    $nom = basename($f);
+    if ($nom === basename($logFile)) continue;
+    $fh = @fopen($f, 'r+');
+    if ($fh === false) {
+        $errors[] = "$nom : " . t('script_rotate_err_open');
+        logMsg("Erreur: ouverture impossible de $f", $logFile);
+        continue;
+    }
+    if (!flock($fh, LOCK_EX)) {
+        fclose($fh);
+        $errors[] = "$nom : " . t('script_rotate_err_lock');
+        logMsg("Erreur: verrou impossible sur $f", $logFile);
+        continue;
+    }
+    [$old, $keep] = decouperLog($fh, $currentMonth);
+    if (empty($old)) {
+        flock($fh, LOCK_UN);
+        fclose($fh);
+        continue;
+    }
+    ksort($old);
+    $ok = true;
+    foreach ($old as $mois => $texte) {
+        $erreur = '';
+        $erreurMail = '';
+        if (!ajouterArchive($logDir . "logs_$mois.zip", $nom, $texte, $erreur, $erreurMail)) {
+            $ok = false;
+            $errors[] = "$nom : $erreurMail";
+            logMsg("Erreur: archive logs_$mois.zip pour $nom : $erreur (fichier laissé tel quel)", $logFile);
+            break;
+        }
+    }
+    if ($ok) {
+        ftruncate($fh, 0);
+        rewind($fh);
+        $ecrit = fwrite($fh, $keep);
+        fflush($fh);
+        if ($ecrit === false || $ecrit !== strlen($keep)) {
+            // lignes anciennes déjà archivées ; celles du mois en cours n'ont pas pu être réécrites (disque plein ?)
+            $errors[] = "$nom : " . t('script_rotate_err_rewrite');
+            logMsg("Erreur: réécriture incomplète de $f (" . (int)$ecrit . " octets sur " . strlen($keep) . ")", $logFile);
+        }
+        $mois = array_keys($old);
+        $periode = count($mois) > 1 ? reset($mois) . ' .. ' . end($mois) : reset($mois);
+        $archivedFiles[] = "$nom ($periode)";
+        logMsg("Archivé: $nom ($periode) -> " . implode(', ', array_map(fn($m) => "logs_$m.zip", $mois)), $logFile);
+        echo "Archivé: $nom ($periode)\n";
+    }
+    flock($fh, LOCK_UN);
+    fclose($fh);
+}
+if (empty($archivedFiles) && empty($errors)) {
+    logMsg("[TRACE] Aucune ligne à archiver avant $currentMonth", $logFile);
+}
+
+// Suppression des archives de plus d'un an (date du fichier zip)
 foreach (glob($logDir . "logs_*.zip") as $zip) {
-    // Ne jamais supprimer rotate_logs.log (ce n'est pas une archive zip, mais sécurité)
-    if (basename($zip) === basename($logFile)) continue;
     if (filemtime($zip) < strtotime("-1 year")) {
         unlink($zip);
         $msg = "Archive supprimée: $zip";
@@ -114,6 +197,12 @@ if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
             $body .= " - $a\n";
         }
     }
+    if (!empty($errors)) {
+        $body .= "\n" . t('script_rotate_mail_errors') . "\n";
+        foreach ($errors as $e) {
+            $body .= " - $e\n";
+        }
+    }
     $body .= "\n" . t('script_fret_mail_automatic');
     $to = VA_ADMIN_EMAIL;
     $mailResult = sendSummaryMail($subject, $body, $to);
@@ -124,4 +213,4 @@ if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
         logMsg("Erreur lors de l'envoi du mail recapitulatif : $errMsg", $logFile);
     }
 }
-?>
+// pas de code de sortie en erreur : OVH suspend une tâche planifiée qui échoue ; les erreurs sont dans le log et le mail

@@ -1021,6 +1021,7 @@ sudo crontab -e
 0 3 1 * * /usr/bin/php /var/www/html/scripts/paiement_salaires_pilotes.php >> /var/www/html/scripts/logs/cron.log 2>&1
 0 4 1 * * /usr/bin/php /var/www/html/scripts/promotion_grades_pilotes.php >> /var/www/html/scripts/logs/cron.log 2>&1
 0 5 1 * * /usr/bin/php /var/www/html/scripts/maintenance.php >> /var/www/html/scripts/logs/cron.log 2>&1
+14 4 1 * * /usr/bin/php /var/www/html/scripts/rotate_logs.php >> /var/www/html/scripts/logs/cron.log 2>&1
 
 # HEBDOMADAIRE (vendredi 4h)
 0 4 * * 5 /usr/bin/php /var/www/html/scripts/update_fret.php >> /var/www/html/scripts/logs/cron.log 2>&1

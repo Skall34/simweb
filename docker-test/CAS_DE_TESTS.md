@@ -13,8 +13,9 @@ Le script fait foi : chaque cas y porte un code (`F1`, `A6`, `L4`...) et un libe
 
 Le premier passage crée `docker-test/config.ini` depuis `config.ini.example` (valeurs fictives).
 Le conteneur web monte le dépôt lui-même : les logs du site (`scripts/logs/`) reçoivent les traces des tests.
-Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers) et 21 (sonde mail).
-Durée normale : environ 3 minutes. Une section 14 qui dure plusieurs minutes signale un faux SMTP injoignable (cas `C1m`).
+Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers), 21 (sonde mail) et 22 (rotation des logs).
+La section 22 lance `scripts/rotate_logs.php` dans une image `php:8.4-cli` avec l'extension zip (`simweb-php84-zip`, construite au premier passage), sur un dossier de logs jetable, jamais sur `scripts/logs/`. `ROTATE=chemin/vers/un/autre/rotate_logs.php` la rejoue sur une autre version du script (rouge sur l'ancien code).
+Durée normale : environ 3 minutes (plus au premier passage, le temps de construire l'image `simweb-php84-zip` de la section 22). Une section 14 qui dure plusieurs minutes signale un faux SMTP injoignable (cas `C1m`).
 
 ## Quand elle tourne
 - `githooks/pre-push` la lance dès qu'un push contient un fichier `.php`, `.sql`, `.ini` ou un fichier de `docker-test/`.

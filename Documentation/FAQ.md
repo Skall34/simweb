@@ -190,7 +190,7 @@ mysql -u user -p yourva < backup_20251115.sql
 ```
 
 ### Q: La base est trop grosse, comment la nettoyer ?
-**R:** Archivez les anciens vols, supprimez les logs via le script `rotate_logs.php`.
+**R:** Archivez les anciens vols. Les logs ne sont pas dans la base : `scripts/rotate_logs.php` (1er du mois) range chaque mois écoulé dans `scripts/logs/logs_AAAA-MM.zip` et supprime les archives de plus d'un an.
 
 ---
 

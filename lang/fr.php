@@ -1820,6 +1820,12 @@ Coût total maintenance : 1 000,00 €
     'script_rotate_mail_archived' => 'Fichiers archivés :',
     'script_rotate_mail_no_archive' => 'Aucun fichier log archivé ce mois-ci.',
     'script_rotate_mail_deleted' => 'Archives supprimées (plus d\'1 an) :',
+    'script_rotate_mail_errors' => 'Erreurs (fichiers laissés tels quels) :',
+    'script_rotate_err_open' => 'ouverture du fichier impossible',
+    'script_rotate_err_lock' => 'verrouillage du fichier impossible',
+    'script_rotate_err_zip_open' => 'archive :zip : ouverture impossible (code :code)',
+    'script_rotate_err_zip_write' => 'archive :zip : écriture impossible',
+    'script_rotate_err_rewrite' => 'lignes du mois en cours non réécrites (vérifier l\'espace disque)',
 
     // Détails vol (tableau_vols.php modal)
     'vol_detail_id' => 'ID vol',

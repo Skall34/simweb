@@ -1030,6 +1030,103 @@ check_in "MP9b cron update_fret : mail parti au 2e essai (retour tableau) et jou
 not_in "MP9c cron update_fret : aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"
 sq "UPDATE AEROPORTS a JOIN _mp9_fret f ON f.ident=a.ident SET a.fret=f.fret; DROP TABLE _mp9_fret"
 [ -n "$MP9_MAJ" ] && sq "UPDATE VARIABLES_CONFIG SET valeur='$MP9_MAJ' WHERE nom='aeroports_last_admin_update'" || sq "DELETE FROM VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'"
+
+echo "== 22. Rotation des logs : logs actifs découpés par mois, sans perte (cron rotate_logs.php) =="
+# Le vrai scripts/rotate_logs.php (ou ROTATE=fichier pour rejouer une autre version) dans php:8.4-cli + extension zip
+# (la prod l'a, l'image du site non), sur un dossier de logs jetable, mail vers le faux SMTP de la section 21.
+# Incident du 05/12/2026 : seuls les fichiers non modifiés le mois écoulé étaient archivés (logs actifs jamais),
+# et le script s'arrêtait en erreur au mail (t() sans lang.php) ; la tâche OVH a fini suspendue.
+ROTATE=${ROTATE:-$REPO/scripts/rotate_logs.php}
+RIMG=simweb-php84-zip
+docker image inspect $RIMG >/dev/null 2>&1 || printf 'FROM php:8.4-cli\nRUN apt-get update && apt-get install -y --no-install-recommends libzip-dev && docker-php-ext-install zip && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t $RIMG - >/dev/null
+sed -e "s/^admin_email = .*/admin_email = rot@example.invalid/" mailtest.ini > mailtest_rot.ini
+rm -rf _rot_logs; mkdir -p _rot_logs
+rot(){ MSYS_NO_PATHCONV=1 docker run --rm --network "$CNET" -v "$REPO:/var/www/html:ro" -v "$ROTATE:/var/www/html/scripts/rotate_logs.php:ro" \
+    -v "$PWD/mailtest_rot.ini:/var/www/html/config.ini:ro" -v "$PWD/_rot_logs:/var/www/html/scripts/logs" -v "$PWD/_rot_hold.php:/h.php:ro" \
+    $RIMG sh -c "$1" 2>&1; }
+# zent <zip> <entrée> : contenu d'une entrée d'archive (vide si absente)
+zent(){ python -c "import zipfile,sys
+try: sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))
+except Exception: pass" "$1" "$2"; }
+M0=$(date +%Y-%m); M1=$(date -d "$M0-01 -1 month" +%Y-%m); M2=$(date -d "$M0-01 -2 month" +%Y-%m); M5=$(date -d "$M0-01 -5 month" +%Y-%m)
+printf '%s\n' "$M2-10 08:00:00 R1 ancien" "$M2-28 23:59:59 R2 ancien fin" "$M1-01 00:00:00 R3 mois dernier" \
+    "$M1-15 02:09:03 R4 bloc maintenance" "Appareils entrés en maintenance : 0" "------------------------" "" \
+    "$M0-01 00:00:01 R5 ce mois" "$M0-01 04:14:00 [$M0-01 04:14:00] R6 crochets" > _rot_logs/actif.log
+printf '%s\n' "$M1-03 10:00:00 C1 calme" > _rot_logs/calme.log
+printf '%s\n' "$M5-07 09:00:00 V1 vieux fichier oublié" > _rot_logs/vieux.log
+printf '%s\n' "$M0-02 10:00:00 N1 neuf seul" > _rot_logs/neuf.log
+printf '%s\n' "$M2-02 02:14:02 [TRACE] ancienne rotation" > _rot_logs/rotate_logs.log
+printf '%s\n' "sans date du tout" > _rot_logs/sansdate.log
+python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('actif.log','X0 deja archivee\n'); z.writestr('autre.log','A0 autre fichier\n'); z.close()" "_rot_logs/logs_$M1.zip"
+cat > _rot_hold.php <<'PHPEOF'
+<?php // tient le verrou d'écriture de logMsg() (LOCK_EX) sur actif.log 3 s, puis écrit une ligne, comme un vol reçu pendant la rotation
+$f = fopen('/var/www/html/scripts/logs/actif.log', 'a'); flock($f, LOCK_EX); touch('/tmp/verrou');
+sleep(3); fwrite($f, $argv[1] . "\n"); fflush($f); flock($f, LOCK_UN);
+PHPEOF
+o=$(rot "php /var/www/html/scripts/rotate_logs.php; echo rc=\$?")
+check_in "LR1 rotation terminée sans erreur PHP (code 0)" "rc=0" "$o"
+not_in "LR1b aucune erreur PHP ni « Erreur »" "rror" "$o"
+check_eq "LR2 log actif : seules les lignes du mois en cours restent" "$(printf '%s\n' "$M0-01 00:00:01 R5 ce mois" "$M0-01 04:14:00 [$M0-01 04:14:00] R6 crochets")" "$(cat _rot_logs/actif.log)"
+check_eq "LR3 lignes d'il y a 2 mois dans logs_$M2.zip" "$(printf '%s\n' "$M2-10 08:00:00 R1 ancien" "$M2-28 23:59:59 R2 ancien fin")" "$(zent _rot_logs/logs_$M2.zip actif.log)"
+check_eq "LR4 archive du mois dernier complétée à la suite, bloc sans date gardé entier" \
+    "$(printf '%s\n' "X0 deja archivee" "$M1-01 00:00:00 R3 mois dernier" "$M1-15 02:09:03 R4 bloc maintenance" "Appareils entrés en maintenance : 0" "------------------------")" \
+    "$(zent _rot_logs/logs_$M1.zip actif.log)"
+check_eq "LR4b autre entrée de l'archive existante intacte" "A0 autre fichier" "$(zent _rot_logs/logs_$M1.zip autre.log)"
+check_eq "LR5 fichier calme archivé dans son mois" "$M1-03 10:00:00 C1 calme" "$(zent _rot_logs/logs_$M1.zip calme.log)"
+check_eq "LR5b fichier calme vidé, pas supprimé (une écriture en attente n'est pas perdue)" "existe-0" "$([ -f _rot_logs/calme.log ] && echo existe)-$(wc -c < _rot_logs/calme.log 2>/dev/null | tr -d ' ')"
+check_eq "LR5c vieux fichier oublié (5 mois) rattrapé dans logs_$M5.zip" "$M5-07 09:00:00 V1 vieux fichier oublié" "$(zent _rot_logs/logs_$M5.zip vieux.log)"
+check_eq "LR6 log du mois en cours seul : inchangé" "$M0-02 10:00:00 N1 neuf seul" "$(cat _rot_logs/neuf.log)"
+check_eq "LR6b log sans aucune date : inchangé" "sans date du tout" "$(cat _rot_logs/sansdate.log)"
+l=$(cat _rot_logs/rotate_logs.log)
+check_in "LR7 rotate_logs.log jamais archivé (ancienne ligne présente)" "ancienne rotation" "$l"
+check_in "LR7b rotate_logs.log : fin de rotation tracée" "Fin de la rotation des logs" "$l"
+check_in "LR8 mail récapitulatif parti et tracé" "Mail recapitulatif envoye a rot@example.invalid" "$l"
+# 2e exécution : plus rien à archiver, archives identiques
+sum(){ for z in _rot_logs/logs_*.zip; do for e in actif.log calme.log autre.log vieux.log; do zent "$z" "$e"; done; done | md5sum; }
+S1=$(sum); A1=$(cat _rot_logs/actif.log)
+o=$(rot "php /var/www/html/scripts/rotate_logs.php")
+check_eq "LR9 2e exécution : log actif inchangé" "$A1" "$(cat _rot_logs/actif.log)"
+check_eq "LR9b 2e exécution : archives inchangées (pas de doublon)" "$S1" "$(sum)"
+check_in "LR9c 2e exécution : « rien à archiver » tracé" "Aucune ligne à archiver" "$(cat _rot_logs/rotate_logs.log)"
+# verrou : une ligne écrite par le site (logMsg, LOCK_EX) pendant la rotation n'est pas perdue, la rotation attend
+printf '%s\n' "$M1-20 10:00:00 R10 ancien avant verrou" "$A1" > _rot_logs/actif.log
+o=$(rot "rm -f /tmp/verrou; php /h.php '$M0-05 12:00:00 R11 vol reçu pendant la rotation' & while [ ! -f /tmp/verrou ]; do sleep 0.1; done; t=\$(date +%s); php /var/www/html/scripts/rotate_logs.php >/dev/null; echo duree=\$(( \$(date +%s) - t )); wait")
+check_in "LR10 ligne écrite pendant la rotation conservée" "R11 vol reçu pendant la rotation" "$(cat _rot_logs/actif.log)"
+not_in "LR10b ligne ancienne bien sortie du log actif" "R10 ancien avant verrou" "$(cat _rot_logs/actif.log)"
+check_in "LR10c ligne ancienne ajoutée à l'archive de son mois" "R10 ancien avant verrou" "$(zent _rot_logs/logs_$M1.zip actif.log)"
+d=$(printf '%s' "$o" | sed -n 's/.*duree=\([0-9]*\).*/\1/p')
+check_eq "LR10d la rotation a attendu le verrou d'écriture" "oui" "$([ "${d:-0}" -ge 2 ] && echo oui || echo non)"
+# reprise : une exécution précédente a écrit l'archive puis s'est arrêtée avant de découper le log (coupure OVH, délai dépassé)
+L12="$M1-25 03:00:00 R12 archivée mais pas découpée"
+python -c "import zipfile,sys
+z=zipfile.ZipFile(sys.argv[1]); d={n:z.read(n) for n in z.namelist()}; z.close()
+d['actif.log']=d.get('actif.log',b'')+sys.argv[2].encode()+b'\n'
+z=zipfile.ZipFile(sys.argv[1],'w')
+for n,v in d.items(): z.writestr(n,v)
+z.close()" "_rot_logs/logs_$M1.zip" "$L12"
+A12=$(cat _rot_logs/actif.log); printf '%s\n' "$L12" "$A12" > _rot_logs/actif.log
+rot "php /var/www/html/scripts/rotate_logs.php" >/dev/null
+not_in "LR12 reprise après arrêt : la ligne déjà archivée sort du log actif" "R12 archivée" "$(cat _rot_logs/actif.log)"
+check_eq "LR12b reprise après arrêt : la ligne n'est pas archivée deux fois" "1" "$(zent _rot_logs/logs_$M1.zip actif.log | grep -c 'R12 archivée')"
+# archive illisible : le fichier n'est pas touché, l'erreur part dans le log et dans le mail (traduit), la tâche finit en code 0
+M3=$(date -d "$M0-01 -3 month" +%Y-%m)
+printf 'pas un zip\n' > "_rot_logs/logs_$M3.zip"
+printf '%s\n' "$M3-12 08:00:00 R13 ligne d'un mois à l'archive abîmée" "$M1-12 08:00:00 R13 ligne du mois dernier" "$M0-01 01:00:00 R13 ce mois" > _rot_logs/abime.log
+A13=$(md5sum < _rot_logs/abime.log)
+cat > _rot_mail.php <<'PHPEOF'
+<?php // remplace mail_utils.php : garde le mail récapitulatif dans un fichier au lieu de l'envoyer
+function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options = []) { file_put_contents('/var/www/html/scripts/logs/_mail_rot.txt', "$subject\n$body"); return true; }
+PHPEOF
+o=$(MSYS_NO_PATHCONV=1 docker run --rm -v "$REPO:/var/www/html:ro" -v "$ROTATE:/var/www/html/scripts/rotate_logs.php:ro" -v "$PWD/mailtest_rot.ini:/var/www/html/config.ini:ro" \
+    -v "$PWD/_rot_logs:/var/www/html/scripts/logs" -v "$PWD/_rot_mail.php:/var/www/html/includes/mail_utils.php:ro" $RIMG sh -c "php /var/www/html/scripts/rotate_logs.php; echo rc=\$?" 2>&1)
+check_in "LR13 archive illisible : la tâche finit quand même en code 0" "rc=0" "$o"
+check_eq "LR13b archive illisible : le log concerné n'est pas modifié" "$A13" "$(md5sum < _rot_logs/abime.log)"
+check_in "LR13c archive illisible : erreur tracée dans rotate_logs.log" "Erreur: archive logs_$M3.zip pour abime.log" "$(cat _rot_logs/rotate_logs.log)"
+m=$(cat _rot_logs/_mail_rot.txt 2>/dev/null)
+check_in "LR13d archive illisible : le mail récapitulatif cite le fichier en erreur" "abime.log : archive logs_$M3.zip" "$m"
+check_in "LR13e archive illisible : titre de la partie erreurs du mail traduit (clé script_rotate_mail_errors)" "Erreurs (fichiers laissés tels quels)" "$m"
+rm -rf _rot_logs _rot_hold.php mailtest_rot.ini _rot_mail.php
+
 docker network disconnect "$CNET" simweb-smtp-test >/dev/null 2>&1
 rm -rf _mail_logs mailtest_cron.ini mailtest_authko.ini
 docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1; rm -f mailtest_down.ini

@@ -720,17 +720,18 @@ $nouvel_etat = max(0, $etat_actuel - $usure);
 
 ### Vue d'Ensemble
 
-7 scripts dans `scripts/` à exécuter via CRON :
+Scripts de `scripts/` à exécuter via CRON (liste partielle) :
 
 | Script | Fréquence | Fonction | Log |
 |--------|-----------|----------|-----|
-| `assurance_mensuelle.php` | 1/mois (1er à 1h) | Facture assurance tous avions | `logs/assurance.log` |
-| `credit_mensualite.php` | 1/mois (1er à 2h) | Prélève mensualités crédits | `logs/credit.log` |
-| `paiement_salaires_pilotes.php` | 1/mois (1er à 3h) | Paie salaires pilotes | `logs/salaires.log` |
-| `promotion_grades_pilotes.php` | 1/mois (1er à 4h) | Promeut pilotes si heures suffisantes | `logs/promotions.log` |
+| `assurance_mensuelle.php` | 1/mois (1er à 1h) | Facture assurance tous avions | `logs/assurance_mensuelle.log` |
+| `credit_mensualite.php` | 1/mois (1er à 2h) | Prélève mensualités crédits | `logs/credit_mensualite.log` |
+| `paiement_salaires_pilotes.php` | 1/mois (1er à 3h) | Paie salaires pilotes | `logs/paiement_salaires.log` |
+| `promotion_grades_pilotes.php` | 1/mois (1er à 4h) | Promeut pilotes si heures suffisantes | `logs/promotion_grades.log` |
 | `maintenance.php` | 1/mois (1er à 5h) | Désactive avions trop usés | `logs/maintenance.log` |
 | `update_fret.php` | 1/semaine (vendredi 4h) | Ajoute fret aléatoire aéroports | `logs/update_fret.log` |
 | `expire_reservations.php` | 1/jour (2h) | Annule réservations expirées | `logs/expire_reservations.log` |
+| `rotate_logs.php` | 1/mois (1er, 04:14 en prod) | Range chaque mois écoulé des logs dans `logs/logs_AAAA-MM.zip`, supprime les archives de plus d'un an | `logs/rotate_logs.log` |
 
 ### Détail des Scripts
 
@@ -859,6 +860,7 @@ crontab -e
 0 3 1 * * /usr/bin/php /var/www/html/scripts/paiement_salaires_pilotes.php
 0 4 1 * * /usr/bin/php /var/www/html/scripts/promotion_grades_pilotes.php
 0 5 1 * * /usr/bin/php /var/www/html/scripts/maintenance.php
+14 4 1 * * /usr/bin/php /var/www/html/scripts/rotate_logs.php
 
 # Script hebdomadaire (vendredi 4h)
 0 4 * * 5 /usr/bin/php /var/www/html/scripts/update_fret.php
@@ -881,14 +883,22 @@ crontab -e
 
 **Emplacement :** `scripts/logs/`
 
-| Fichier | Usage | Rotation |
-|---------|-------|----------|
-| `importer_vol_direct.log` | Import vols ACARS (API) | Critique, rotate mensuel |
-| `importer_vol_manual.log` | Import vols manuels (page) | Rotate mensuel |
-| `assurance.log` | Script assurance | Rotate annuel |
-| `salaires.log` | Script salaires | Rotate annuel |
-| `update_fret.log` | Script fret | Rotate mensuel |
-| `expire_reservations.log` | Script réservations | Rotate mensuel |
+| Fichier | Usage |
+|---------|-------|
+| `importer_vol_direct.log` | Import vols ACARS (API), critique |
+| `importer_vol_manual.log` | Import vols manuels (page) |
+| `assurance_mensuelle.log` | Script assurance |
+| `paiement_salaires.log` | Script salaires |
+| `credit_mensualite.log` | Script crédit |
+| `promotion_grades.log` | Script promotions |
+| `maintenance.log` | Script maintenance |
+| `update_fret.log` | Script fret |
+| `expire_reservations.log` | Script réservations |
+| `login.log` | Connexions et déconnexions |
+| `tokens.log` | Contrôle des jetons SimAddon |
+| `rotate_logs.log` | Rotation elle-même (jamais archivé) |
+
+Tous les `.log` de `scripts/logs/` sauf `rotate_logs.log` sont découpés chaque mois (voir « Rotation des Logs »). `includes/logs/calcul_cout.log` n'est pas dans ce dossier et n'est pas tourné.
 
 ### Fonction logMsg()
 
@@ -933,20 +943,17 @@ OU
 
 ### Rotation des Logs
 
-**Script :** `scripts/rotate_logs.php`
+**Script :** `scripts/rotate_logs.php` (tâche planifiée OVH, le 1er du mois à 04:14)
 
-```php
-// Archiver logs > 30 jours
-$logs = glob(__DIR__ . '/logs/*.log');
-foreach ($logs as $log) {
-    if (filemtime($log) < time() - 30*24*3600) {
-        $archive = str_replace('.log', '_' . date('Y-m') . '.log.gz', $log);
-        // Compression gzip
-        system("gzip -c $log > $archive");
-        unlink($log);
-    }
-}
-```
+- Chaque ligne d'un `.log` de `scripts/logs/` (sauf `rotate_logs.log`) datée d'un mois passé part dans l'archive de son mois, `scripts/logs/logs_AAAA-MM.zip`, sous le nom du fichier. Les lignes du mois en cours restent dans le fichier. Les logs actifs (`importer_vol_direct.log`, `maintenance.log`, `login.log`...) sont donc découpés eux aussi.
+- Une ligne sans date (bloc de plusieurs lignes, ligne vide) suit la ligne datée qui la précède. Les lignes qui précèdent la première date suivent cette date ; un fichier sans aucune ligne datée n'est pas modifié.
+- Le fichier est verrouillé pendant la découpe (`flock`, le même verrou que `logMsg()`) : une ligne écrite à ce moment par `logMsg()` attend, elle n'est pas perdue (une redirection shell `>> cron.log` ne prend pas ce verrou). Un fichier dont toutes les lignes sont anciennes est vidé, pas supprimé.
+- Archive du mois déjà présente : les lignes sont ajoutées à la suite. Relancé, le script ne trouve plus rien à archiver ; si une exécution s'arrête entre l'archive et la découpe, la suivante n'ajoute pas une seconde fois les mêmes lignes. Échec de l'archive : le fichier n'est pas modifié, l'erreur est dans le log et le mail.
+- Après une interruption, les mois en retard sont rattrapés (une archive par mois). Ces archives portent la date du rattrapage : elles sont gardées un an à partir de ce jour. Les archives d'avant le 05/12/2026 contiennent des fichiers entiers (ancien fonctionnement), complétés ensuite par les lignes découpées.
+- Les archives de plus d'un an (date du fichier zip) sont supprimées.
+- Trace dans `rotate_logs.log`, mail récapitulatif à l'admin. Le script ne sort pas en erreur : OVH suspend une tâche planifiée qui échoue.
+- Historique : jusqu'au 05/12/2026, seuls les fichiers non modifiés le mois écoulé étaient archivés, et le script s'arrêtait en erreur au mail (`t()` sans `lang.php`) ; la tâche OVH s'est retrouvée suspendue après le 02/09/2026.
+- Tests : `docker-test/run_tests.sh`, section 22.
 
 ---
 
