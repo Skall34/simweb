@@ -842,7 +842,7 @@ sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
 sq "DELETE FROM PILOTES WHERE callsign IN ('TSTPW1','TSTPW2')"
 rm -f "$CP"
 
-echo "== 20. Contrat SimAddon 6.1.1 / 6.1.2 : un vol complet, requêtes exactes de ces versions =="
+echo "== 20. Contrat SimAddon 6.1.1 / 6.1.2 / 6.1.3 : un vol complet, requêtes exactes de ces versions =="
 # Requêtes, champs et formats relevés dans le code des tags 6.1.1 et 6.1.2 (identiques pour ces appels).
 # Catalogue : _ia/tests/parcours.md (P1 à P11). Si un cas casse ici, SimAddon casse chez les pilotes.
 T=token-test-123
@@ -928,6 +928,34 @@ r2=$(curl -s -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "cal
     --data-urlencode "note_du_vol=8,00" --data-urlencode "mission=Vol Libre")
 check_eq "C13 refus : JSON status=error lisible par SimAddon" "error" "$(printf '%s' "$r2" | jget status)"
 check_in "C13b refus : message pour le pilote" "reconnectez-vous" "$(printf '%s' "$r2" | jget message)"
+# 6.1.3 (livrée le 05/12/2026), relevé dans le code du tag : heures HH:mm (S-06), note "0.00" invariante,
+# flight_time_seconds (durée sans les pauses), carburant et charge au-delà de 99 999 (S-40, A340 de SKY0021 : 102 662 kg).
+# SimAddon n'accepte le vol que si HTTP 2xx ET "status":"success" (S-01, InterpretFlightResponse).
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, localisation='$DEP1' WHERE immat='F-TEST1'"
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1"     --data-urlencode "departure_icao=$DEP1" --data-urlencode "departure_fuel=102662.00" --data-urlencode "departure_time=14:10"     --data-urlencode "arrival_icao=$ARR1" --data-urlencode "arrival_fuel=37082.00" --data-urlencode "arrival_time=15:15"     --data-urlencode "note_du_vol=8.00" --data-urlencode "mission=Vol Libre" --data-urlencode "commentaire=Vol de contrat 6.1.3 (F.R. V6.1.3)"     --data-urlencode "payload=73578.41" --data-urlencode "stall_ok=0" --data-urlencode "engine_cut_ok=0" --data-urlencode "tracegps=$TRACE"     --data-urlencode "flight_time_seconds=3600" --data-urlencode "session_token=$T")
+check_in "C14 envoi du vol 6.1.3 (HH:mm, note 8.00, flight_time_seconds, 102 662 kg) -> status success" '"status":"success"' "$r"
+check_in "C14b HTTP 200 (2xx exigé par la 6.1.3)" "HTTP200" "$r"
+check_eq "C14c vol enregistré" "$((NV+3))" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")"
+check_eq "C14d carburant au départ gardé tel quel (> 99 999)" "102662.00" "$(sq "SELECT fuel_depart FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID ORDER BY id DESC LIMIT 1")"
+check_eq "C14e durée sans les pauses retenue (3600 s pour 1 h 05 affichée)" "01:00:00" "$(sq "SELECT temps_vol FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID ORDER BY id DESC LIMIT 1")"
+# Onglet Fuel (6.1.3) : GET public, sans jeton, User-Agent de FuelStatsCache ; clés lues par FuelStats.Parse
+B=$(curl -s -A "SimAddon-FuelPlanner/1.0" -H "Accept: application/json" "$BASE/api/api_fuel_stats.php")
+check_eq "C15 api_fuel_stats sans jeton : HTTP 200" "200" "$(curl -s -o /dev/null -w '%{http_code}' -A "SimAddon-FuelPlanner/1.0" -H "Accept: application/json" "$BASE/api/api_fuel_stats.php")"
+check_eq "C15b pas de champ error" "ABSENT" "$(printf '%s' "$B" | jget error)"
+check_eq "C15c units.fuel = kg (sinon l'onglet Fuel refuse les données)" "kg" "$(printf '%s' "$B" | jget units.fuel)"
+check_eq "C15d fleet_types : champs lus par l'onglet Fuel" "OK" "$(printf '%s' "$B" | cles fleet_types id label type nb_vols conso_kg_per_nm conso_kg_per_h)"
+check_eq "C15e global : objet présent" "ARRAY" "$(printf '%s' "$B" | jget global)"
+# L'onglet Fuel retrouve l'avion choisi par son type : Avion.Designation (= fleet_type de api_getFlotte, urlDeserializer)
+# comparé aux label (FuelStats.FindByLabel, casse et espaces ignorés). Un label pris dans une autre colonne : plus aucun avion trouvé.
+FT1=$(curl -s "$BASE/api/api_getFlotte.php?session_token=$T" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["immats"]??[]) as $a){ if(($a["immat"]??"")==="F-TEST1") echo $a["fleet_type"]??""; }')
+check_eq "C15f type de F-TEST1 dans api_getFlotte ([$FT1]) retrouvé parmi les label" "1" "$(printf '%s' "$B" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $k=strtolower(trim($argv[1])); $n=0; foreach(($d["fleet_types"]??[]) as $f){ if($k!=="" && strtolower(trim((string)($f["label"]??"")))===$k) $n++; } echo $n>0?1:0;' -- "$FT1")"
+# FuelStats.GetDouble : nombre JSON, ou texte numérique au point décimal ; sinon la valeur est perdue sans message (pas de conso affichée)
+check_eq "C15g id, nb_vols, conso_* : nombres lisibles par SimAddon (ou null pour conso_*)" "OK" "$(printf '%s' "$B" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $m=[]; $num=function($v,$nul){ return ($nul&&$v===null)||is_int($v)||is_float($v)||(is_string($v)&&preg_match("/^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$/",$v)); }; foreach(($d["fleet_types"]??[]) as $i=>$f){ foreach(["id"=>false,"nb_vols"=>false,"conso_kg_per_nm"=>true,"conso_kg_per_h"=>true] as $k=>$nul){ if(!$num($f[$k]??null,$nul)) $m[]="$k#$i"; } } foreach(["conso_kg_per_nm","conso_kg_per_h"] as $k){ if(!$num($d["global"][$k]??null,true)) $m[]="global.$k"; } echo $m?implode(",",array_slice($m,0,5)):"OK";')"
+# Page « Connexion réussie » de SimAddon 6.1.3 (SiteConnection.BuildLoginSuccessHtml) : logo, icône et photos chargés sur le site.
+# DC3.png est aussi tiré au hasard, mais il n'est pas versionné (.gitignore assets/images/) : non vérifié ici.
+for img in logo.png favicon-16x16.png A319.jpg "Toliss%20A321.jpg" opliner.jpg; do
+  check_eq "C16 image de la page de connexion SimAddon 6.1.3 : $img" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/assets/images/$img")"
+done
 sq "DELETE FROM Live_FLIGHTS WHERE Callsign='TEST01'"
 sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID"
 sq "DELETE FROM LIGNES_REGULIERES WHERE id=$LID"
