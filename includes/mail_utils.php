@@ -140,10 +140,15 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
                 $mail->isHTML(true);
                 $mail->Encoding = 'base64';
                 $mail->Body = $body;
-                // AltBody sans balises ni espaces multiples
-                $altBody = strip_tags($body);
-                $altBody = preg_replace('/\s+/', ' ', $altBody);
-                $mail->AltBody = trim($altBody);
+                if (isset($options['altBody']) && $options['altBody'] !== '') {
+                    // Version texte fournie par l'appelant (lisible, avec ses retours à la ligne)
+                    $mail->AltBody = $options['altBody'];
+                } else {
+                    // AltBody sans balises ni espaces multiples
+                    $altBody = strip_tags($body);
+                    $altBody = preg_replace('/\s+/', ' ', $altBody);
+                    $mail->AltBody = trim($altBody);
+                }
             } else {
                 // Texte brut : encodage quoted-printable comme l'API qui fonctionne
                 $mail->isHTML(false);
@@ -225,4 +230,81 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     }
 
     return ['success' => false, 'error' => $lastError, 'attempts' => $attemptsDone, 'log' => $retryLog, 'elapsed' => $totalElapsed];
+}
+
+/**
+ * Mail « Nouvelle réservation » envoyé à l'administrateur (pages/reserver_ligne.php),
+ * en HTML façon carte d'embarquement, avec une version texte pour les messageries sans HTML.
+ * Champs de $d : callsign, pilote_id, pilote_nom, icao_dep, icao_arr, ligne_id, immat, type_avion, date (horodatage).
+ * Toutes les valeurs sont échappées (le nom du pilote est saisi à l'inscription). Nom de la compagnie : VA_NAME.
+ * Retour : ['subject' => ..., 'html' => ..., 'text' => ...] ; à envoyer par
+ * sendSummaryMail($r['subject'], $r['html'], null, 10, ['altBody' => $r['text']]).
+ */
+function mailReservationContenu(array $d) {
+    $e = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); };
+    $compagnie = defined('VA_NAME') ? (string)VA_NAME : 'Skywings';
+    $callsign = (string)($d['callsign'] ?? '');
+    $nom = trim((string)($d['pilote_nom'] ?? ''));
+    $dep = (string)($d['icao_dep'] ?? '');
+    $arr = (string)($d['icao_arr'] ?? '');
+    $immat = (string)($d['immat'] ?? '');
+    $type = trim((string)($d['type_avion'] ?? ''));
+    $ts = isset($d['date']) ? (int)$d['date'] : time();
+    $dateLongue = date('d/m/Y', $ts) . ' à ' . date('H:i', $ts);
+    $dateCourte = date('d/m H:i', $ts);
+
+    // Objet sur une ligne : jamais de retour à la ligne venu des données
+    $subject = preg_replace('/[\r\n]+/', ' ', "[SimWeb] Nouvelle réservation : $immat ($dep → $arr)");
+
+    $gris = 'color:#888888;font-size:12px;';
+    $valeur = 'font-weight:bold;color:#222222;font-size:14px;';
+    $petit = 'color:#555555;font-size:12px;';
+    $html = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>' . $e($subject) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#1a3552;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1a3552;">'
+        . '<tr><td align="center" style="padding:24px 10px;">'
+        . '<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:10px;font-family:\'Segoe UI\',Tahoma,Arial,sans-serif;">'
+        . '<tr>'
+        . '<td style="background:#004080;color:#ffffff;padding:12px 20px;border-radius:10px 0 0 0;font-size:15px;font-weight:bold;">' . $e(strtoupper($compagnie)) . '</td>'
+        . '<td align="right" style="background:#004080;color:#b3c6e0;padding:12px 20px;border-radius:0 10px 0 0;font-size:12px;letter-spacing:1px;">CARTE D\'EMBARQUEMENT · RÉSERVATION</td>'
+        . '</tr>'
+        . '<tr><td colspan="2" style="padding:18px 20px 6px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+        . '<tr><td style="' . $gris . '">DÉPART</td><td></td><td align="right" style="' . $gris . '">ARRIVÉE</td></tr>'
+        . '<tr>'
+        . '<td style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($dep) . '</td>'
+        . '<td align="center" style="font-size:26px;color:#478ED4;">✈</td>'
+        . '<td align="right" style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($arr) . '</td>'
+        . '</tr></table>'
+        . '</td></tr>'
+        . '<tr><td colspan="2" style="padding:6px 20px 16px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+        . '<tr>'
+        . '<td valign="top" style="' . $gris . '">PILOTE</td>'
+        . '<td valign="top" style="' . $gris . '">APPAREIL</td>'
+        . '<td valign="top" style="' . $gris . '">LIGNE</td>'
+        . '<td valign="top" align="right" style="' . $gris . '">RÉSERVÉ LE</td>'
+        . '</tr><tr>'
+        . '<td valign="top" style="' . $valeur . '">' . $e($callsign)
+        . ($nom !== '' ? '<br><span style="' . $petit . 'font-weight:normal;">' . $e($nom) . '</span>' : '') . '</td>'
+        . '<td valign="top" style="' . $valeur . '">' . $e($immat)
+        . ($type !== '' ? '<br><span style="' . $petit . 'font-weight:normal;">' . $e($type) . '</span>' : '') . '</td>'
+        . '<td valign="top" style="' . $valeur . '">n°&nbsp;' . $e($d['ligne_id'] ?? '') . '</td>'
+        . '<td valign="top" align="right" style="' . $valeur . '">' . $e($dateCourte) . '</td>'
+        . '</tr></table>'
+        . '</td></tr>'
+        . '<tr><td colspan="2" style="border-top:2px dashed #b3c6e0;padding:10px 20px;color:#999999;font-size:12px;">'
+        . 'Message automatique du site ' . $e($compagnie) . ' · pilote n°&nbsp;' . $e($d['pilote_id'] ?? '') . ' · bon vol&nbsp;!</td></tr>'
+        . '</table>'
+        . '</td></tr></table>'
+        . '</body></html>';
+
+    $text = "Bonjour,\n\nUne nouvelle réservation a été effectuée.\n\n"
+        . "Pilote : $callsign" . ($nom !== '' ? ", $nom" : '') . " (id : " . ($d['pilote_id'] ?? '') . ")\n"
+        . "Ligne : $dep → $arr (id : " . ($d['ligne_id'] ?? '') . ")\n"
+        . "Appareil : $immat" . ($type !== '' ? " ($type)" : '') . "\n"
+        . "Réservé le : $dateLongue\n\n"
+        . "Ceci est un message automatique du site $compagnie.\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
 }

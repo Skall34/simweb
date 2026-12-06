@@ -91,24 +91,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             $pdo->commit();
             $message = t('reserver_ligne_success');
-            // send notification mail to admin (texte brut comme l'API)
+            // Mail à l'admin : HTML (carte d'embarquement) + version texte, voir mailReservationContenu()
+            $timestamp = date('Y-m-d H:i:s');
             try {
                 $callsign = $_SESSION['user']['callsign'] ?? '';
-                // Nettoyer les caracteres speciaux pour eviter problemes SMTP
+                // Ascii pour la ligne de log seulement
                 $callsign_clean = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $callsign);
                 $immat_clean = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $immat);
-                $subject = "[SimWeb] Nouvelle reservation : " . $immat_clean . " (" . $ligne['icao_dep'] . " -> " . $ligne['icao_arr'] . ")";
-                $body = "Bonjour,\r\n\r\nUne nouvelle reservation a ete effectuee.\r\n\r\n";
-                $body .= "Pilote : " . $callsign_clean . " (id: " . $pilote_id . ")\r\n";
-                $body .= "Ligne : " . $ligne['icao_dep'] . " -> " . $ligne['icao_arr'] . " (id: " . $ligne_id . ")\r\n";
-                $body .= "Appareil : " . $immat_clean . "\r\n";
-                $body .= "Date : " . date('Y-m-d H:i:s') . "\r\n";
-                $body .= "\r\n\r\nCeci est un message automatique.\r\n";
-                
-                $timestamp = date('Y-m-d H:i:s');
+                $stmtPil = $pdo->prepare('SELECT prenom, nom FROM PILOTES WHERE id = ?');
+                $stmtPil->execute([$pilote_id]);
+                $pil = $stmtPil->fetch(PDO::FETCH_ASSOC) ?: [];
+                // Type d'avion : déjà chargé dans la liste des appareils disponibles ($flotte)
+                $typeAvion = '';
+                foreach ($flotte as $a) {
+                    if ($a['immat'] === $immat) {
+                        $typeAvion = (string)$a['fleet_type_label'];
+                        break;
+                    }
+                }
+                $contenu = mailReservationContenu([
+                    'callsign' => $callsign,
+                    'pilote_id' => $pilote_id,
+                    'pilote_nom' => trim(($pil['prenom'] ?? '') . ' ' . ($pil['nom'] ?? '')),
+                    'icao_dep' => $ligne['icao_dep'],
+                    'icao_arr' => $ligne['icao_arr'],
+                    'ligne_id' => $ligne_id,
+                    'immat' => $immat,
+                    'type_avion' => $typeAvion,
+                    'date' => time(),
+                ]);
+
                 logMsg("[$timestamp] Envoi mail reservation - Pilote: $callsign_clean - Ligne: {$ligne['icao_dep']}->{$ligne['icao_arr']} - Immat: $immat_clean", __DIR__ . '/../scripts/logs/reservations.log');
                 
-                $mailResult = sendSummaryMail($subject, $body);
+                $mailResult = sendSummaryMail($contenu['subject'], $contenu['html'], null, 10, ['altBody' => $contenu['text']]);
                 if (is_array($mailResult)) {
                     // Nouveau format avec retry log
                     if ($mailResult['success']) {
@@ -127,7 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Ancien format (true = succes premier coup)
                     logMsg("[$timestamp] SUCCESS: Mail reservation envoye avec succes", __DIR__ . '/../scripts/logs/reservations.log');
                 }
-            } catch (Exception $e) {
+            } catch (\Throwable $e) {
+                // Throwable : une erreur dans le mail ne doit jamais empêcher la confirmation (réservation déjà enregistrée)
                 logMsg("[$timestamp] EXCEPTION: Erreur mail reservation: " . $e->getMessage(), __DIR__ . '/../scripts/logs/reservations.log');
             }
             // set a session flash and redirige vers la liste pour afficher le message de confirmation

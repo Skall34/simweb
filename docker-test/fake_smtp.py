@@ -8,12 +8,15 @@ Répond selon la partie locale du destinataire, pour imiter les réponses d'OVH 
   rcptko@...  destinataire refusé : 550 5.1.1
 AUTH PLAIN accepté quel que soit le mot de passe (jamais renvoyé dans les réponses),
 sauf pour l'utilisateur « authko » : 535 5.7.8 (mot de passe SMTP changé chez l'hébergeur).
+Second argument facultatif : dossier où écrire chaque message accepté (dernier.eml, écrasé à chaque fois),
+pour vérifier le contenu d'un mail (section 23 : mail de réservation en HTML).
 """
 import base64
 import socketserver
 import sys
 
 ESSAIS = {}
+DOSSIER = sys.argv[2] if len(sys.argv) > 2 else None
 
 
 class Session(socketserver.StreamRequestHandler):
@@ -63,16 +66,21 @@ class Session(socketserver.StreamRequestHandler):
                     self.ecrire("250 2.1.5 Ok")
             elif cmd == "DATA":
                 self.ecrire("354 Fin par <CRLF>.<CRLF>")
+                message = []
                 while True:
                     l2 = self.rfile.readline()
                     if not l2 or l2 in (b".\r\n", b".\n"):
                         break
+                    message.append(l2[1:] if l2.startswith(b"..") else l2)
                 ESSAIS[rcpt] = ESSAIS.get(rcpt, 0) + 1
                 if rcpt == "spam":
                     self.ecrire("550 5.7.1 Message refuse : spam (test)")
                 elif rcpt == "quota" or (rcpt.startswith("flaky") and ESSAIS[rcpt] == 1):
                     self.ecrire("451 4.7.1 Trop de messages, reessayez plus tard (test)")
                 else:
+                    if DOSSIER:
+                        with open(DOSSIER + "/dernier.eml", "wb") as f:
+                            f.write(b"".join(message))
                     self.ecrire("250 2.0.0 Ok: queued")
             elif cmd == "RSET":
                 self.ecrire("250 2.0.0 Ok")

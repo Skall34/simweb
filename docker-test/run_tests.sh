@@ -1131,6 +1131,77 @@ docker network disconnect "$CNET" simweb-smtp-test >/dev/null 2>&1
 rm -rf _mail_logs mailtest_cron.ini mailtest_authko.ini
 docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1; rm -f mailtest_down.ini
 
+echo "== 23. Mail de réservation en HTML (carte d'embarquement + version texte) =="
+# Vraie réservation par la page (TEST01, F-TEST3), mail capté par le faux SMTP dans l'espace réseau du site (localhost:25)
+# et écrit dans _mail_resa/dernier.eml, puis décodé par lire_mail.py. Premier mail HTML mis en page (JF, 06/12/2026).
+# Nom du pilote piégé (balises, &, guillemets, accent) : échappé dans le HTML, tel quel dans la version texte.
+docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa; mkdir -p _mail_resa; chmod 777 _mail_resa 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-resa --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_resa:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-resa python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+H23_VA=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_NAME;')
+sq "UPDATE PILOTES SET prenom='<b>Zoé</b>', nom='O\\'Brien & \"Fils\"' WHERE id=$PID"
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID OR ligne_id=99301; DELETE FROM LIGNES_REGULIERES WHERE id=99301"
+sq "INSERT INTO LIGNES_REGULIERES (id,icao_dep,icao_arr) VALUES (99301,'ZTSA','ZTSB')"
+sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0 WHERE immat='F-TEST3'"
+CJ23=$(mktemp)
+curl -s -c "$CJ23" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3")
+check_eq "H1 réservation par la page : redirection vers la liste" "302" "$code"
+check_eq "H1b réservation enregistrée" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE ligne_id=99301 AND pilote_id=$PID")"
+EML=_mail_resa/dernier.eml
+check_eq "H2 mail reçu par le faux SMTP" "oui" "$([ -s $EML ] && echo oui || echo non)"
+lm(){ [ -s $EML ] && python -I lire_mail.py $EML "$1" 2>&1 | tr -d '\r'; }
+H_HTML=$(lm html); H_TXT=$(lm texte)
+check_eq "H3 mail HTML avec version texte (multipart/alternative)" "multipart/alternative" "$(lm type)"
+check_eq "H4 objet en français avec accents" "[SimWeb] Nouvelle réservation : F-TEST3 (ZTSA → ZTSB)" "$(lm sujet)"
+check_in "H5 HTML : carte d'embarquement" "CARTE D'EMBARQUEMENT · RÉSERVATION" "$H_HTML"
+check_in "H5b HTML : départ" ">ZTSA</td>" "$H_HTML"
+check_in "H5c HTML : arrivée" ">ZTSB</td>" "$H_HTML"
+check_in "H5d HTML : indicatif" "TEST01" "$H_HTML"
+check_in "H5e HTML : type d'avion" "A320neo" "$H_HTML"
+check_in "H5f HTML : numéro de ligne (espace insécable)" "n°&nbsp;99301" "$H_HTML"
+check_in "H5g HTML : nom de la compagnie pris dans la config (VA_NAME), en capitales" ">$(printf '%s' "$H23_VA" | tr '[:lower:]' '[:upper:]')</td>" "$H_HTML"
+not_in "H5h HTML : « Skywings » plus écrit en dur quand la config dit autre chose" "site Skywings ·" "$H_HTML"
+check_in "H6 HTML : nom du pilote échappé" "&lt;b&gt;Zoé&lt;/b&gt; O&#039;Brien &amp; &quot;Fils&quot;" "$H_HTML"
+not_in "H6b HTML : aucune balise venue du nom" "<b>Zoé" "$H_HTML"
+check_in "H7 texte : pilote, nom tel quel, id" "Pilote : TEST01, <b>Zoé</b> O'Brien & \"Fils\" (id : $PID)" "$H_TXT"
+check_in "H7b texte : ligne" "Ligne : ZTSA → ZTSB (id : 99301)" "$H_TXT"
+check_in "H7c texte : appareil et type" "Appareil : F-TEST3 (A320neo)" "$H_TXT"
+check_in "H7d texte : date en français" "Réservé le : $(date +%d/%m/%Y) à " "$H_TXT"
+check_in "H7f texte : nom de la compagnie (VA_NAME)" "message automatique du site $H23_VA." "$H_TXT"
+check_eq "H7e texte sur plusieurs lignes (pas tout sur une ligne)" "oui" "$([ $(printf '%s\n' "$H_TXT" | grep -c .) -ge 6 ] && echo oui || echo non)"
+check_in "H8 envoi journalisé comme avant (reservations.log)" "Envoi mail reservation - Pilote: TEST01 - Ligne: ZTSA->ZTSB - Immat: F-TEST3" "$(tail -n 20 ../scripts/logs/reservations.log 2>/dev/null)"
+not_in "H8b aucune erreur de mail journalisée" "Erreur mail reservation" "$(tail -n 20 ../scripts/logs/reservations.log 2>/dev/null)"
+# Testeur (06/12/2026) : pilote sans prénom ni nom (champs vides) : pas de parenthèses vides, mail envoyé quand même
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99301; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'; UPDATE PILOTES SET prenom='', nom='' WHERE id=$PID"
+rm -f $EML
+code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3")
+check_eq "H9 pilote sans nom : réservation par la page" "302" "$code"
+H9_TXT=$(lm texte)
+check_in "H9b texte sans nom : pas de parenthèses vides" "Pilote : TEST01 (id : $PID)" "$H9_TXT"
+not_in "H9c texte sans nom : pas de ()" "()" "$H9_TXT"
+check_eq "H9d mail HTML reçu" "multipart/alternative" "$(lm type)"
+# Testeur : les autres mails HTML du site (sans altBody) gardent la version texte d'avant (une ligne, sans balises) ; texte brut inchangé
+rm -f $EML
+MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/mail_utils.php"; $r = sendSummaryMail("Test legacy", "<p>Bonjour</p>
+
+<p>Monde   entier</p>"); echo $r === true ? "ok" : "ko";' >/dev/null 2>&1
+check_eq "H10 autre mail HTML : multipart/alternative" "multipart/alternative" "$(lm type)"
+check_eq "H10b autre mail HTML : texte d'avant (balises retirées, espaces fusionnés)" "Bonjour Monde entier" "$(lm texte | tr -d '
+')"
+rm -f $EML
+MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/mail_utils.php"; sendSummaryMail("Test brut", "Ligne 1
+Ligne 2");' >/dev/null 2>&1
+check_eq "H10c mail texte brut : text/plain" "text/plain" "$(lm type)"
+# Testeur (06/12/2026, 2e passage) : nom au UTF-8 invalide (octet isolé) : ENT_SUBSTITUTE remplace l'octet, la valeur n'est pas avalée
+H11=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/mail_utils.php"; $r = mailReservationContenu(["callsign"=>"TEST01","pilote_id"=>1,"pilote_nom"=>"Jos\xe9 Martin","icao_dep"=>"ZTSA","icao_arr"=>"ZTSB","ligne_id"=>1,"immat"=>"F-TEST3","type_avion"=>"","date"=>time()]); echo $r["html"];' 2>&1)
+check_in "H11 nom en UTF-8 invalide : valeur gardée (octet remplacé, pas de champ vide)" "Jos" "$H11"
+check_in "H11b nom en UTF-8 invalide : Martin présent" "Martin" "$H11"
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99301; DELETE FROM LIGNES_REGULIERES WHERE id=99301; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+sq "UPDATE PILOTES SET prenom='Jean', nom='Test' WHERE id=$PID"
+rm -f "$CJ23"; docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

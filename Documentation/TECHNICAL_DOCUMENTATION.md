@@ -147,6 +147,7 @@ Pilote → pages/reserver_ligne.php
     ├─ Vérification disponibilité (RESERVATIONS)
     ├─ Vérification localisation avion (FLOTTE)
     ├─ Création réservation (expires_at = NOW() + 24h)
+    ├─ Mail à l'admin (HTML + version texte, mailReservationContenu(), log scripts/logs/reservations.log ; un échec du mail n'annule jamais la réservation)
     ├─ API accessible via api_check_reservation.php
     └─ Expiration auto via scripts/expire_reservations.php (cron daily)
 ```
@@ -1073,8 +1074,10 @@ error_reporting(DEBUG_MODE ? E_ALL : E_ERROR);
 **Depuis décembre 2026**, `sendSummaryMail()` ajoute la réponse exacte du serveur SMTP au message, par exemple
 `SMTP Error: data not accepted. [SMTP 550 5.7.1 : Message rejected as spam]`. Lecture :
 - code `4xx` (ex. `421`, `451 4.7.x`) : refus temporaire (débit, quota) ; les réessais sont faits pour ça ;
-- code `5xx` avec `5.7.x` : refus définitif lié au contenu ou à la réputation (filtre anti-spam, SPF/DKIM) : réessayer ne sert à rien, il faut regarder le contenu du mail ou la configuration du domaine.
+- code `5xx` avec `5.7.x` : refus définitif, réessayer ne sert à rien. Chez OVH, `550 5.7.0 Mail quota exceeded … 200 messages per hour` est le quota du compte, sans lien avec le contenu : il faut regarder qui envoie avec ce compte. `550 5.7.1` ou un refus « spam » vient du contenu ou de la réputation (filtre anti-spam, SPF/DKIM).
 Les lignes « Retry N/N » et « Verrou d'envoi acquis/libéré » ont été retirées des traces (doublon et bruit) ; la ligne « Attente avant retry » donne l'attente réelle.
+
+**Mails HTML mis en page (depuis décembre 2026).** `sendSummaryMail()` envoie en HTML dès que le corps contient une balise. La version texte (pour les messageries sans HTML) est alors calculée en retirant les balises, sur une seule ligne, sauf si l'appelant la fournit avec l'option `altBody` (ignorée si elle est vide) : `sendSummaryMail($objet, $html, null, 10, ['altBody' => $texte])`. Premier mail mis en page : la nouvelle réservation envoyée à l'admin (`pages/reserver_ligne.php`), construit par `mailReservationContenu()` (`includes/mail_utils.php`) : carte d'embarquement, styles en ligne (obligatoires dans un mail), toutes les valeurs échappées, nom de la compagnie pris dans `VA_NAME`, français seul (mail adressé à l'admin). Il donne l'indicatif, le prénom et le nom du pilote (s'ils sont renseignés), la ligne, l'immatriculation, le type d'avion et l'heure de réservation. L'objet devient `[SimWeb] Nouvelle réservation : <immat> (<départ> → <arrivée>)`, avec accent et flèche, au lieu de `Nouvelle reservation … ->` : une règle de tri sur l'ancien objet est à mettre à jour. Lecture d'un échec : voir les codes SMTP plus haut.
 
 #### 2. "Vol doublon détecté" (faux positif)
 **Cause :** Fonction `detecterDoublonVol()` incluait `note_du_vol`  
