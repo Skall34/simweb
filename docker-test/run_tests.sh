@@ -1145,8 +1145,10 @@ sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID OR ligne_id=99301; DELETE FROM
 sq "INSERT INTO LIGNES_REGULIERES (id,icao_dep,icao_arr) VALUES (99301,'ZTSA','ZTSB')"
 sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0 WHERE immat='F-TEST3'"
 CJ23=$(mktemp)
+# Jeton CSRF du formulaire de réservation (lu sur la page, comme le ferait le navigateur) : resa_tok <cookies> <ligne_id>
+resa_tok(){ curl -s -b "$1" "$BASE/pages/reserver_ligne.php?ligne_id=$2" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | sed 's/.*value="//; s/"$//'; }
 curl -s -c "$CJ23" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
-code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3")
+code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$(resa_tok "$CJ23" 99301)")
 check_eq "H1 réservation par la page : redirection vers la liste" "302" "$code"
 check_eq "H1b réservation enregistrée" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE ligne_id=99301 AND pilote_id=$PID")"
 EML=_mail_resa/dernier.eml
@@ -1176,7 +1178,7 @@ not_in "H8b aucune erreur de mail journalisée" "Erreur mail reservation" "$(tai
 # Testeur (06/12/2026) : pilote sans prénom ni nom (champs vides) : pas de parenthèses vides, mail envoyé quand même
 sq "DELETE FROM RESERVATIONS WHERE ligne_id=99301; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'; UPDATE PILOTES SET prenom='', nom='' WHERE id=$PID"
 rm -f $EML
-code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3")
+code=$(curl -s -b "$CJ23" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99301" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$(resa_tok "$CJ23" 99301)")
 check_eq "H9 pilote sans nom : réservation par la page" "302" "$code"
 H9_TXT=$(lm texte)
 check_in "H9b texte sans nom : pas de parenthèses vides" "Pilote : TEST01 (id : $PID)" "$H9_TXT"
@@ -1201,6 +1203,88 @@ check_in "H11b nom en UTF-8 invalide : Martin présent" "Martin" "$H11"
 sq "DELETE FROM RESERVATIONS WHERE ligne_id=99301; DELETE FROM LIGNES_REGULIERES WHERE id=99301; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
 sq "UPDATE PILOTES SET prenom='Jean', nom='Test' WHERE id=$PID"
 rm -f "$CJ23"; docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa
+
+echo "== 24. Page de réservation : jeton CSRF (formulaire du site seulement) =="
+# Accord de JF le 06/12/2026. Avant : un formulaire posté depuis un autre site réservait au nom du pilote connecté.
+# Parcours vérifiés : réservation normale, jeton absent ou faux, déconnexion puis reconnexion (jeton de session perdu).
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID OR ligne_id=99302; DELETE FROM LIGNES_REGULIERES WHERE id=99302"
+sq "INSERT INTO LIGNES_REGULIERES (id,icao_dep,icao_arr) VALUES (99302,'ZTSC','ZTSD')"
+sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0 WHERE immat='F-TEST3'"
+docker rm -f simweb-smtp-resa >/dev/null 2>&1
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-resa --network container:simweb-web-test     -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" python:3.12-alpine python -u /s/fake_smtp.py 25 >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-resa python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+CJ24=$(mktemp)
+curl -s -c "$CJ24" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+nres(){ sq "SELECT COUNT(*) FROM RESERVATIONS WHERE ligne_id=99302 AND pilote_id=$PID AND statut='reserved'"; }
+T24=$(resa_tok "$CJ24" 99302)
+check_eq "K1 la page porte un jeton (64 caractères hexadécimaux)" "64" "${#T24}"
+r=$(curl -s -b "$CJ24" -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3")
+check_eq "K2 sans jeton : aucune réservation" "0" "$(nres)"
+check_in "K2b sans jeton : message affiché au pilote" "le formulaire a expiré ou ne vient pas de ce site" "$r"
+check_eq "K2c sans jeton : l'avion reste libre" "0" "$(sq "SELECT reservee FROM FLOTTE WHERE immat='F-TEST3'")"
+r=$(curl -s -b "$CJ24" -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$(printf '%064d' 0)")
+check_eq "K3 jeton faux : aucune réservation" "0" "$(nres)"
+check_in "K3b refus journalisé (reservations.log)" "Reservation refusee (jeton CSRF absent ou invalide) - pilote_id: $PID - ligne_id: 99302" "$(tail -n 5 ../scripts/logs/reservations.log 2>/dev/null)"
+# déconnexion puis reconnexion : l'ancien jeton (formulaire resté ouvert) est refusé, le nouveau passe
+curl -s -b "$CJ24" -c "$CJ24" -o /dev/null "$BASE/logout.php"
+curl -s -c "$CJ24" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+curl -s -b "$CJ24" -o /dev/null -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$T24"
+check_eq "K4 ancien jeton après déconnexion : refusé" "0" "$(nres)"
+code=$(curl -s -b "$CJ24" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$(resa_tok "$CJ24" 99302)")
+check_eq "K5 jeton de la page : réservation acceptée (redirection)" "302" "$code"
+check_eq "K5b réservation enregistrée" "1" "$(nres)"
+check_eq "K5c avion marqué réservé" "1" "$(sq "SELECT reservee FROM FLOTTE WHERE immat='F-TEST3'")"
+# Testeur (06/12/2026) : parcours qui pourraient faire perdre ou changer le jeton en usage normal
+reset24(){ sq "DELETE FROM RESERVATIONS WHERE ligne_id=99302 AND pilote_id=$PID; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"; }
+post24(){ curl -s -b "$1" -c "$1" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302$3" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$2"; }
+reset24
+# K6 : changement de langue (?lang=) pendant la navigation : même jeton, message d'erreur dans la langue choisie
+T6=$(resa_tok "$CJ24" 99302)
+check_eq "K6 jeton identique à chaque affichage de la page (2 onglets)" "$T6" "$(resa_tok "$CJ24" 99302)"
+curl -s -b "$CJ24" -c "$CJ24" -o /dev/null "$BASE/pages/reserver_ligne.php?ligne_id=99302&lang=en"
+check_eq "K6b jeton identique après passage en anglais" "$T6" "$(resa_tok "$CJ24" 99302)"
+r=$(curl -s -b "$CJ24" -c "$CJ24" -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302&lang=en" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=bad")
+check_in "K6c jeton faux en anglais : message anglais" "did not come from this site" "$r"
+check_in "K6d jeton faux : le formulaire est réaffiché avec un jeton valable" "value=\"$T6\"" "$r"
+not_in "K6e jeton faux : aucune alerte PHP dans la page" "Warning:" "$r"
+r=$(curl -s -b "$CJ24" -c "$CJ24" -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302&lang=es" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token[]=x")
+check_eq "K6f jeton en tableau : aucune réservation" "0" "$(nres)"
+check_in "K6g jeton en tableau : message espagnol" "no procede de este sitio" "$r"
+not_in "K6h jeton en tableau : aucune alerte PHP dans la page" "Warning" "$r"
+curl -s -b "$CJ24" -c "$CJ24" -o /dev/null "$BASE/pages/reserver_ligne.php?ligne_id=99302&lang=fr"
+check_eq "K6i réservation avec le jeton lu avant les changements de langue" "302" "$(post24 "$CJ24" "$T6" "&lang=fr")"
+check_eq "K6j réservation enregistrée" "1" "$(nres)"
+# K7 : le même pilote réserve, annule (réservation annulée), puis réserve à nouveau avec le même formulaire (jeton non à usage unique)
+sq "UPDATE RESERVATIONS SET statut='cancelled' WHERE ligne_id=99302 AND pilote_id=$PID; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+check_eq "K7 deuxième réservation avec le même jeton" "302" "$(post24 "$CJ24" "$T6" "")"
+check_eq "K7b réservation enregistrée" "1" "$(nres)"
+reset24
+# K8 : connexion depuis SimAddon dans le même navigateur (login avec jeton SimAddon, ID de session régénéré) pendant que le formulaire est ouvert
+T8=$(resa_tok "$CJ24" 99302)
+curl -s -b "$CJ24" -c "$CJ24" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw" --data-urlencode "token=tst-csrf-k8" --data-urlencode "redirect=http://127.0.0.1:54321/simaddon-callback/"
+check_eq "K8 jeton conservé après une connexion SimAddon dans le navigateur" "$T8" "$(resa_tok "$CJ24" 99302)"
+check_eq "K8b formulaire ouvert avant la connexion SimAddon : réservation acceptée" "302" "$(post24 "$CJ24" "$T8" "")"
+reset24
+# K9 : File > Logout de SimAddon (autre pot à cookies, User-Agent SimAddon, cookie du jeton seul) : la session du navigateur garde son jeton
+T9=$(resa_tok "$CJ24" 99302)
+curl -s -o /dev/null -A 'Mozilla/5.0 (Windows NT) SimAddon/1.0' --cookie "simaddon_token=tst-csrf-k8" "$BASE/logout.php"
+check_eq "K9 logout SimAddon : jeton du navigateur inchangé" "$T9" "$(resa_tok "$CJ24" 99302)"
+check_eq "K9b logout SimAddon : réservation du navigateur acceptée" "302" "$(post24 "$CJ24" "$T9" "")"
+reset24
+# K10 : session expirée (cookie de session inconnu du serveur) : redirection vers l'accueil, rien de réservé, aucune erreur 500
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cookie: PHPSESSID=expiree0123456789abcdef0123456789' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$T9")
+check_eq "K10 session expirée : redirection (302)" "302" "$code"
+check_eq "K10b session expirée : aucune réservation" "0" "$(nres)"
+# K11 : jeton de la session d'un autre pilote refusé (jeton propre à chaque session)
+CJ24b=$(mktemp)
+curl -s -c "$CJ24b" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+T11=$(resa_tok "$CJ24b" 99302)
+check_eq "K11 deux sessions du même pilote : jetons différents" "1" "$([ "$T11" != "$T9" ] && echo 1 || echo 0)"
+check_eq "K11b jeton de l'autre session refusé" "0" "$(post24 "$CJ24b" "$T9" "" >/dev/null; nres)"
+rm -f "$CJ24b"
+sq "DELETE FROM simaddon_tokens WHERE token='tst-csrf-k8'"
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99302; DELETE FROM LIGNES_REGULIERES WHERE id=99302; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+rm -f "$CJ24"; docker rm -f simweb-smtp-resa >/dev/null 2>&1
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

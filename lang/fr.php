@@ -1107,6 +1107,7 @@ return [
     'documentation_section_scripts_update_fret' => 'Update Fret',
 
     // --- reserver_ligne.php ---
+    'reserver_ligne_error_csrf' => "La réservation n'a pas été enregistrée : le formulaire a expiré ou ne vient pas de ce site. Veuillez réessayer.",
     'reserver_ligne_title' => 'Réserver la ligne {dep} → {arr}',
     'reserver_ligne_label_immat' => 'Choisir un appareil :',
     'reserver_ligne_select_default' => '-- Sélectionner --',

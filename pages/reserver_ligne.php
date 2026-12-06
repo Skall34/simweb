@@ -7,6 +7,12 @@ require_once __DIR__ . '/../lang.php';
 
 $pilote_id = $_SESSION['user']['id'];
 
+// Jeton CSRF du formulaire de réservation (un par session ; perdu à la déconnexion : le formulaire est alors à renvoyer)
+if (empty($_SESSION['reservation_csrf'])) {
+    $_SESSION['reservation_csrf'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['reservation_csrf'];
+
 $ligne_id = isset($_GET['ligne_id']) ? intval($_GET['ligne_id']) : 0;
 if ($ligne_id <= 0) {
     header('Location: lignes_regulieres.php');
@@ -41,7 +47,18 @@ if ($active) {
     $message = t('reserver_ligne_error_already_active');
     $message_html = t('reserver_ligne_error_already_active_html');
 }
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+$csrfRefuse = false;
+$csrfRecu = $_POST['csrf_token'] ?? '';
+if (!is_string($csrfRecu)) {
+    $csrfRecu = ''; // tableau (csrf_token[]=...) : refusé sans alerte PHP
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !hash_equals($csrfToken, $csrfRecu)) {
+    $csrfRefuse = true;
+    $message = t('reserver_ligne_error_csrf');
+    $message_html = '';
+    logMsg('[' . date('Y-m-d H:i:s') . "] Reservation refusee (jeton CSRF absent ou invalide) - pilote_id: $pilote_id - ligne_id: $ligne_id", __DIR__ . '/../scripts/logs/reservations.log');
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$csrfRefuse) {
     $immat = $_POST['immat'] ?? '';
     // Re-check at POST time to avoid race conditions
     $stmtActive2 = $pdo->prepare("SELECT id FROM RESERVATIONS WHERE pilote_id = ? AND statut IN ('reserved','in_flight') LIMIT 1 FOR UPDATE");
@@ -170,6 +187,7 @@ include __DIR__ . '/../includes/menu_logged.php';
         </div>
     <?php endif; ?>
     <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
         <label for="immat"><?= t('reserver_ligne_label_immat') ?></label>
         <select name="immat" id="immat">
             <option value=""><?= t('reserver_ligne_select_default') ?></option>

@@ -1108,6 +1108,7 @@ return [
     'documentation_section_scripts_update_fret' => 'Update Freight',
 
     // --- reserver_ligne.php ---
+    'reserver_ligne_error_csrf' => "The reservation was not saved: the form has expired or did not come from this site. Please try again.",
     'reserver_ligne_title' => 'Reserve line {dep} → {arr}',
     'reserver_ligne_label_immat' => 'Choose an aircraft:',
     'reserver_ligne_select_default' => '-- Select --',

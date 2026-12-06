@@ -1108,6 +1108,7 @@ return [
     'documentation_section_scripts_update_fret' => 'Actualizar Carga',
 
     // --- reserver_ligne.php ---
+    'reserver_ligne_error_csrf' => "La reserva no se ha registrado: el formulario ha caducado o no procede de este sitio. Inténtelo de nuevo.",
     'reserver_ligne_title' => 'Reservar la línea {dep} → {arr}',
     'reserver_ligne_label_immat' => 'Elegir una aeronave:',
     'reserver_ligne_select_default' => '-- Seleccionar --',
