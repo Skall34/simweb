@@ -1774,6 +1774,12 @@ Total maintenance cost: 1,000.00 €
     'script_salary_recap_total' => 'Total salaries paid: :total',
     'script_salary_recap_none' => 'No salaries were paid this month.',
     'script_salary_recap_signature' => 'The {VA_NAME} automated system',
+    // Avions restés « en vol », libérés par cleanup_orphan_reservations.php (06/12/2026)
+    'script_vol_bloque_subject' => "{count} aircraft automatically released (left \"in flight\")",
+    'script_vol_bloque_intro' => "Hello,\n\nThese aircraft were still \"in flight\" on the site although SimAddon had stopped reporting (no position for {hours} h, or no flight in progress). They have been released automatically:",
+    'script_vol_bloque_line_stale' => "- {immat}: {callsign}, {dep} → {arr}, last position on {date}",
+    'script_vol_bloque_line_orphan' => "- {immat}: marked \"in flight\" with no flight in progress",
+    'script_vol_bloque_outro' => "If a flight is missing from the logbook, the pilot can resend it from the SimAddon Flightbook.\n\nThe {VA_NAME} automated system",
 
     // Scripts - Promotions
     'script_promotion_subject' => 'Congratulations, you have been promoted to :grade!',
@@ -2063,6 +2069,11 @@ Total maintenance cost: 1,000.00 €
     'doc_cleanup_reservations_action1' => 'Marks the reservation as "completed" with end date.',
     'doc_cleanup_reservations_action2' => 'Releases the aircraft by setting',
     'doc_cleanup_reservations_action3' => 'Logs the operation in',
+    'doc_cleanup_reservations_vols_title' => "Aircraft left \"in flight\"",
+    'doc_cleanup_reservations_vols1' => "A flight in progress with no new position from SimAddon for 2 hours is removed from the live flights map, and its aircraft is released unless another pilot is flying it",
+    'doc_cleanup_reservations_vols2' => "An aircraft marked \"in flight\" with no flight in progress on it is released",
+    'doc_cleanup_reservations_vols3' => "The administrator receives an email listing the released aircraft (no email if there are none).",
+    'doc_cleanup_reservations_vols4' => "During a flight, SimAddon sends its position every 30 seconds, even when paused: as long as SimAddon is running, a flight in progress is not released. The flight's arrival on the site also releases the aircraft.",
     'doc_cleanup_reservations_automatisation_title' => 'Automation & usage',
     'doc_cleanup_reservations_auto1' => 'Recommended frequency: every 10-15 minutes.',
     'doc_cleanup_reservations_auto2' => 'Can be run manually or via CRON.',

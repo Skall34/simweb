@@ -301,6 +301,7 @@ CREATE TABLE IF NOT EXISTS `Live_FLIGHTS` (
   `Avion` varchar(20) COLLATE utf8mb4_general_ci NOT NULL,
   `latitude` double NOT NULL,
   `longitude` double NOT NULL,
+  `derniere_maj` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'derniere position recue de SimAddon',
   PRIMARY KEY (`Callsign`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 

@@ -6,3 +6,4 @@ _mail_resa/
 _mail_logs/
 *.eml
 _run_sections.sh
+_mail_vols/

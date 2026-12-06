@@ -49,6 +49,10 @@ echo "== 1. Préparation des données de test =="
 if [ "$(docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='PILOTES' AND COLUMN_NAME='langue'")" = "0" ]; then
   docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/015_pilotes_langue_mails.sql && echo "   migration 015 appliquée"
 fi
+# Migration 016 (Live_FLIGHTS.derniere_maj, 06/12/2026)
+if [ "$(docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='Live_FLIGHTS' AND COLUMN_NAME='derniere_maj'")" = "0" ]; then
+  docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/016_live_flights_derniere_maj.sql && echo "   migration 016 appliquée"
+fi
 { echo "SET FOREIGN_KEY_CHECKS=0;"; cat seed-test.sql; echo "SET FOREIGN_KEY_CHECKS=1;"; } | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
 HASH=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
 sq "UPDATE PILOTES SET password='$HASH' WHERE callsign='TEST01'"
@@ -1509,6 +1513,142 @@ for D in doc_maintenance doc_paiement_salaires_pilotes doc_promotion_grades_pilo
   not_in "AD2b $D : pas d'adresse de contact dans l'exemple de log" "$MEL26" "$r"
 done
 rm -f "$CJ26"
+
+echo "== 27. Avions restés « en vol » : libération à l'arrivée du vol et par le cron horaire (06/12/2026) =="
+# Cas réel : F-HGCO, F-GNEO, F-GZCN libérés à la main le 06/12 (flying=0 de SimAddon perdu, rien d'autre ne libérait).
+# Autonome (SECTIONS=27) : TEST02 et son jeton recréés s'ils manquent. Avions F-TEST1 à F-TEST3.
+sq "INSERT INTO PILOTES (callsign, grade_id, password, prenom, nom, email, admin, actif) SELECT 'TEST02',1,'x','Paul','Test','test2@localhost.local',0,1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM PILOTES WHERE callsign='TEST02')"
+P27A=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'"); P27B=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST02'")
+sq "DELETE FROM simaddon_tokens WHERE token IN ('token-27a','token-27b'); INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($P27A,'token-27a',NULL), ($P27B,'token-27b',NULL)"
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, reservee=0, actif=1 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3'); UPDATE FLOTTE SET en_vol=0"
+st27(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_update_status.php" --data "callsign=$1" --data "plane=$2" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" --data "flying=$3" --data "latitude=45.5" --data "longitude=4.5" --data "session_token=$4"; }
+vol27(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=$1" --data "immatriculation=$2" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" --data "departure_fuel=$5" --data "arrival_fuel=400" --data "departure_time=$4T10:00" --data "arrival_time=$4T11:00" --data "payload=0" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=$3"; }
+ev27(){ sq "SELECT en_vol FROM FLOTTE WHERE immat='$1'"; }
+lv27(){ sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='$1'"; }
+age27(){ sq "SELECT TIMESTAMPDIFF(SECOND, derniere_maj, NOW()) < 60 FROM Live_FLIGHTS WHERE Callsign='$1'"; }
+
+# Statut en vol : date de la dernière position
+r=$(st27 TEST01 F-TEST1 1 token-27a); check_in "V1 statut en vol -> succès" '"status":"success"' "$r"
+check_eq "V1b date de dernière position notée à la réception" "1" "$(age27 TEST01)"
+sq "UPDATE Live_FLIGHTS SET derniere_maj = NOW() - INTERVAL 3 HOUR WHERE Callsign='TEST01'"
+st27 TEST01 F-TEST1 1 token-27a >/dev/null
+check_eq "V2 statut suivant, même position : date remise à maintenant" "1" "$(age27 TEST01)"
+
+# Arrivée du vol (SimAddon) : l'avion est libéré même si le flying=0 de fin de vol s'est perdu
+check_eq "V3a avant l'arrivée : F-TEST1 en vol" "1" "$(ev27 F-TEST1)"
+r=$(vol27 TEST01 F-TEST1 token-27a 2026-06-21 521); check_in "V3 vol reçu sans flying=0 avant -> succès" '"status":"success"' "$r"
+check_eq "V3b F-TEST1 libéré (en_vol = 0)" "0" "$(ev27 F-TEST1)"
+check_eq "V3c vol en cours de TEST01 retiré de la carte" "0" "$(lv27 TEST01)"
+check_in "V3d libération tracée" "Avion F-TEST1 libéré (en_vol = 0) à l'arrivée du vol de TEST01" "$(tail -n 40 ../scripts/logs/importer_vol_direct.log)"
+# Renvoi d'un ancien vol pendant qu'un autre pilote vole cet avion : on n'y touche pas
+st27 TEST02 F-TEST2 1 token-27b >/dev/null
+r=$(vol27 TEST01 F-TEST2 token-27a 2026-06-22 522); check_in "V4 TEST01 renvoie un ancien vol sur F-TEST2 que TEST02 vole -> succès" '"status":"success"' "$r"
+check_eq "V4b F-TEST2 reste en vol (TEST02)" "1" "$(ev27 F-TEST2)"
+check_eq "V4c vol en cours de TEST02 gardé" "1" "$(lv27 TEST02)"
+# Le pilote vole un autre avion pendant que son ancien vol arrive (Flightbook) : son vol en cours est gardé
+st27 TEST01 F-TEST3 1 token-27a >/dev/null
+r=$(vol27 TEST01 F-TEST1 token-27a 2026-06-23 523); check_in "V5 TEST01 en vol sur F-TEST3 renvoie un vol de F-TEST1 -> succès" '"status":"success"' "$r"
+check_eq "V5b F-TEST3 reste en vol" "1" "$(ev27 F-TEST3)"
+check_eq "V5c vol en cours de TEST01 (F-TEST3) gardé" "1" "$(lv27 TEST01)"
+# Saisie manuelle (même fonction mettreAJourFlotte) : l'avion est libéré aussi
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=1 WHERE immat='F-TEST1'"
+sq "INSERT INTO Live_FLIGHTS (Callsign, ICAO_Dep, ICAO_Arr, Avion, latitude, longitude) VALUES ('TEST01','$DEP1','$ARR1','F-TEST1',45.5,4.5)"
+MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/db_connect.php"; require_once "/var/www/html/includes/log_func.php"; require "/var/www/html/includes/fonctions_importer_vol.php"; mettreAJourFlotte("F-TEST1", 400, "TEST01", "'"$ARR1"'", "/tmp/v6.log");' >/dev/null 2>&1
+check_eq "V6 saisie manuelle (mettreAJourFlotte) : F-TEST1 libéré" "0" "$(ev27 F-TEST1)"
+check_eq "V6b saisie manuelle : vol en cours retiré" "0" "$(lv27 TEST01)"
+
+# Cron horaire : faux SMTP pour le mail à l'administrateur
+docker rm -f simweb-smtp-vols >/dev/null 2>&1; rm -rf _mail_vols; mkdir -p _mail_vols; chmod 777 _mail_vols 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-vols --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_vols:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-vols python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+VEML=_mail_vols/dernier.eml
+vm(){ [ -s $VEML ] && python -I lire_mail.py $VEML "$1" 2>&1 | tr -d '\r'; }
+cron27(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/cleanup_orphan_reservations.php 2>&1; echo "rc=$?"; }
+# TEST01 sur F-TEST2 sans position depuis 3 h, TEST02 sur F-TEST2 il y a 10 min ; F-TEST3 en vol sans vol en cours
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3'); UPDATE FLOTTE SET en_vol=1 WHERE immat IN ('F-TEST2','F-TEST3')"
+sq "INSERT INTO Live_FLIGHTS (Callsign, ICAO_Dep, ICAO_Arr, Avion, latitude, longitude, derniere_maj) VALUES
+ ('TEST01','$DEP1','$ARR1','F-TEST2',45.5,4.5, NOW() - INTERVAL 3 HOUR),
+ ('TEST02','$DEP1','$ARR1','F-TEST2',45.6,4.6, NOW() - INTERVAL 10 MINUTE)"
+rm -f $VEML
+o=$(cron27)
+check_in "V7 cron : terminé sans erreur" "rc=0" "$o"
+check_in "V7b cron : 2 libérations annoncées" "avions ou vols libérés : 2" "$o"
+check_eq "V8 vol sans position depuis 3 h retiré (TEST01)" "0" "$(lv27 TEST01)"
+check_eq "V8b vol récent gardé (TEST02, 10 min)" "1" "$(lv27 TEST02)"
+check_eq "V8c F-TEST2 reste en vol (TEST02 le vole)" "1" "$(ev27 F-TEST2)"
+check_eq "V9 F-TEST3 « en vol » sans vol en cours : libéré" "0" "$(ev27 F-TEST3)"
+check_eq "V10 mail à l'administrateur reçu" "oui" "$([ -s $VEML ] && echo oui || echo non)"
+check_in "V10b objet : nombre d'avions" "2 avion(s) libéré(s)" "$(vm sujet)"
+check_in "V10c ligne du vol sans position (TEST01, F-TEST2)" "F-TEST2 : TEST01, $DEP1 → $ARR1, dernière position le" "$(vm texte)"
+check_in "V10d ligne de l'avion sans vol en cours" "F-TEST3 : marqué « en vol » sans vol en cours" "$(vm texte)"
+not_in "V10e pas de clé de traduction brute" "script_vol_bloque" "$(vm texte)$(vm sujet)"
+check_eq "V10f un seul destinataire : l'administrateur" "$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_ADMIN_EMAIL;')" "$(python -I -c "import email,sys; m=email.message_from_binary_file(open(sys.argv[1],'rb')); print(m['To'])" $VEML | tr -d '\r<> ')"
+# Le dernier vol devient ancien : retiré, avion libéré
+sq "UPDATE Live_FLIGHTS SET derniere_maj = NOW() - INTERVAL 150 MINUTE WHERE Callsign='TEST02'"
+rm -f $VEML; o=$(cron27)
+check_eq "V11 2 h 30 sans position : vol de TEST02 retiré" "0" "$(lv27 TEST02)"
+check_eq "V11b F-TEST2 libéré" "0" "$(ev27 F-TEST2)"
+check_in "V11c mail : ligne de TEST02" "F-TEST2 : TEST02" "$(vm texte)"
+# Vol en cours depuis 1 h 50 : rien ne bouge, pas de mail
+sq "DELETE FROM Live_FLIGHTS WHERE Callsign='TEST01'; INSERT INTO Live_FLIGHTS (Callsign, ICAO_Dep, ICAO_Arr, Avion, latitude, longitude, derniere_maj) VALUES ('TEST01','$DEP1','$ARR1','F-TEST1',45.5,4.5, NOW() - INTERVAL 110 MINUTE); UPDATE FLOTTE SET en_vol=1 WHERE immat='F-TEST1'"
+rm -f $VEML; o=$(cron27)
+check_in "V12 1 h 50 sans position : rien libéré" "avions ou vols libérés : 0" "$o"
+check_eq "V12b F-TEST1 toujours en vol" "1" "$(ev27 F-TEST1)"
+check_eq "V12c aucun mail quand rien n'est libéré" "non" "$([ -s $VEML ] && echo oui || echo non)"
+# Code livré avant la migration 016 (colonne absente) : statuts acceptés, cron sans erreur, second cas traité
+sq "DELETE FROM Live_FLIGHTS; ALTER TABLE Live_FLIGHTS DROP COLUMN derniere_maj; UPDATE FLOTTE SET en_vol=0"
+r=$(st27 TEST01 F-TEST1 1 token-27a); check_in "V13 sans la migration : statut en vol accepté" '"status":"success"' "$r"
+check_eq "V13b sans la migration : F-TEST1 en vol" "1" "$(ev27 F-TEST1)"
+sq "UPDATE FLOTTE SET en_vol=1 WHERE immat='F-TEST3'"
+o=$(cron27)
+check_in "V13c sans la migration : cron sans erreur" "rc=0" "$o"
+check_in "V13d sans la migration : absence tracée" "migration 016" "$(tail -n 10 ../scripts/logs/cleanup_orphan_reservations.log)"
+check_eq "V13e sans la migration : F-TEST3 (sans vol en cours) libéré" "0" "$(ev27 F-TEST3)"
+check_eq "V13f sans la migration : F-TEST1 (vol en cours) gardé" "1" "$(ev27 F-TEST1)"
+docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/016_live_flights_derniere_maj.sql
+check_eq "V14 migration rejouée : vol en cours existant daté de maintenant" "1" "$(age27 TEST01)"
+# rollback écrit dans la migration, sur une copie de la table
+sq "DROP TABLE IF EXISTS _m16_LF; CREATE TABLE _m16_LF AS SELECT Callsign, Avion FROM Live_FLIGHTS"
+sed 's/`Live_FLIGHTS`/`_m16_LF`/' ../install/sql_database/migrations/016_live_flights_derniere_maj.sql | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
+RB=$(grep -o 'ALTER TABLE `Live_FLIGHTS` DROP COLUMN.*;' ../install/sql_database/migrations/016_live_flights_derniere_maj.sql | sed 's/`Live_FLIGHTS`/`_m16_LF`/')
+sq "$RB"
+check_eq "V14b rollback de la migration : colonne retirée" "0" "$(sq "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='_m16_LF' AND COLUMN_NAME='derniere_maj'")"
+# Parcours du testeur (06/12/2026) : PC en veille plus de 2 h, puis réveil de SimAddon (les statuts reprennent)
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0"
+st27 TEST01 F-TEST1 1 token-27a >/dev/null
+sq "UPDATE Live_FLIGHTS SET derniere_maj = NOW() - INTERVAL 3 HOUR WHERE Callsign='TEST01'"
+cron27 >/dev/null
+check_eq "V16 veille de 3 h : vol retiré par le cron" "0" "$(lv27 TEST01)"
+check_eq "V16b veille de 3 h : avion libéré" "0" "$(ev27 F-TEST1)"
+r=$(st27 TEST01 F-TEST1 1 token-27a); check_in "V16c réveil : statut en vol accepté" '"status":"success"' "$r"
+check_eq "V16d réveil : vol de nouveau sur la carte" "1" "$(lv27 TEST01)"
+check_eq "V16e réveil : avion de nouveau en vol" "1" "$(ev27 F-TEST1)"
+# Vol sans aéroport d'arrivée (ICAO_Arr NULL, saisie vide dans SimAddon) : retiré sans erreur, mail avec « ? »
+sq "UPDATE Live_FLIGHTS SET ICAO_Arr=NULL, derniere_maj = NOW() - INTERVAL 3 HOUR WHERE Callsign='TEST01'"
+rm -f $VEML; o=$(cron27)
+check_in "V17 arrivée inconnue : cron sans erreur" "rc=0" "$o"
+check_eq "V17b arrivée inconnue : vol retiré" "0" "$(lv27 TEST01)"
+check_in "V17c arrivée inconnue : ligne du mail avec « ? »" "F-TEST1 : TEST01, $DEP1 → ?, dernière position le" "$(vm texte)"
+# Renvoi d'un doublon depuis le Flightbook alors que le pilote revole le même avion : vol refusé, avion pas libéré
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0"
+r=$(vol27 TEST01 F-TEST1 token-27a 2026-06-24 524); check_in "V18 premier envoi accepté" '"status":"success"' "$r"
+st27 TEST01 F-TEST1 1 token-27a >/dev/null
+r=$(vol27 TEST01 F-TEST1 token-27a 2026-06-24 524); not_in "V18b doublon : pas de succès" '"status":"success"' "$r"
+check_eq "V18c doublon refusé : avion toujours en vol" "1" "$(ev27 F-TEST1)"
+check_eq "V18d doublon refusé : vol en cours gardé" "1" "$(lv27 TEST01)"
+sq "DROP TABLE IF EXISTS _m16_LF; DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3'); DELETE FROM simaddon_tokens WHERE token IN ('token-27a','token-27b')"
+docker rm -f simweb-smtp-vols >/dev/null 2>&1; rm -rf _mail_vols
+# Documentation du script (pilotes connectés), trois langues
+CJ27=$(mktemp)
+curl -s -c "$CJ27" -o /dev/null -X POST "$BASE/login.php" --data "callsign=TEST01" --data "password=testpw"
+for L in fr en es; do
+  r=$(curl -s -b "$CJ27" "$BASE/pages/doc_scripts/doc_cleanup_orphan_reservations.php?lang=$L")
+  check_in "V15 doc du nettoyage ($L) : section des avions restés en vol" "Live_FLIGHTS.derniere_maj" "$r"
+  not_in "V15b doc du nettoyage ($L) : aucune clé brute" "doc_cleanup_reservations_vols" "$r"
+  check_in "V15c doc du nettoyage ($L) : page affichée jusqu'au pied" "</footer>" "$r"
+done
+rm -f "$CJ27"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

@@ -470,6 +470,27 @@ function mettreAJourFlotte($immat, $fuel_arr, $callsign, $arrivee, $logFile = nu
         error_log("[mettreAJourFlotte] ❌ ERREUR SQL: " . $e->getMessage());
         throw $e;
     }
+
+    // Bloc à part : une erreur ici est tracée mais ne fait pas refuser le vol.
+    try {
+        // Le vol est arrivé : l'avion n'est plus en vol (06/12/2026). Avant, seul le message de fin de vol
+        // de SimAddon (api_update_status, flying=0) le libérait ; quand il se perdait, l'avion restait
+        // « en vol » jusqu'à une libération à la main. On retire le vol en cours de CE pilote sur CET avion,
+        // puis on libère l'avion sauf si un autre pilote le vole en ce moment (renvoi d'un ancien vol).
+        $delLive = $pdo->prepare("DELETE FROM Live_FLIGHTS WHERE Callsign = :callsign AND Avion = :immat");
+        $delLive->execute(['callsign' => $callsign, 'immat' => $immat]);
+        $libere = $pdo->prepare("
+            UPDATE FLOTTE SET en_vol = 0
+            WHERE immat = :immat AND en_vol <> 0
+              AND NOT EXISTS (SELECT 1 FROM Live_FLIGHTS lf WHERE lf.Avion = :immat_live)
+        ");
+        $libere->execute(['immat' => $immat, 'immat_live' => $immat]);
+        if ($libere->rowCount() > 0) {
+            logMsg("[mettreAJourFlotte] Avion $immat libéré (en_vol = 0) à l'arrivée du vol de $callsign", $logFile);
+        }
+    } catch (PDOException $e) {
+        logMsg("[mettreAJourFlotte] ERREUR libération de $immat (vol gardé) : " . $e->getMessage(), $logFile);
+    }
 }
 
 /**

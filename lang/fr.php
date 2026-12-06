@@ -1775,6 +1775,12 @@ Coût total maintenance : 1 000,00 €
     'script_salary_recap_total' => 'Somme totale des salaires versés : :total',
     'script_salary_recap_none' => 'Aucun salaire n\'a été versé ce mois-ci.',
     'script_salary_recap_signature' => 'Le système automatique {VA_NAME}',
+    // Avions restés « en vol », libérés par cleanup_orphan_reservations.php (06/12/2026)
+    'script_vol_bloque_subject' => "{count} avion(s) libéré(s) automatiquement (resté(s) « en vol »)",
+    'script_vol_bloque_intro' => "Bonjour,\n\nCes avions étaient encore « en vol » sur le site alors que SimAddon n'envoyait plus de nouvelles (aucune position depuis {hours} h, ou aucun vol en cours). Ils ont été libérés automatiquement :",
+    'script_vol_bloque_line_stale' => "- {immat} : {callsign}, {dep} → {arr}, dernière position le {date}",
+    'script_vol_bloque_line_orphan' => "- {immat} : marqué « en vol » sans vol en cours",
+    'script_vol_bloque_outro' => "Si un vol n'apparaît pas dans le carnet de vol, le pilote peut le renvoyer depuis le Flightbook de SimAddon.\n\nLe système automatique {VA_NAME}",
 
     // Scripts - Promotions
     'script_promotion_subject' => 'Félicitations, vous avez été promu au grade :grade !',
@@ -2064,6 +2070,11 @@ Coût total maintenance : 1 000,00 €
     'doc_cleanup_reservations_action1' => 'Marque la réservation comme "completed" avec date de fin.',
     'doc_cleanup_reservations_action2' => 'Libère l\'avion en mettant',
     'doc_cleanup_reservations_action3' => 'Logue l\'opération dans',
+    'doc_cleanup_reservations_vols_title' => "Avions restés « en vol »",
+    'doc_cleanup_reservations_vols1' => "Un vol en cours sans nouvelle position de SimAddon depuis 2 heures est retiré de la carte des vols, et son avion est libéré si aucun autre pilote ne le vole",
+    'doc_cleanup_reservations_vols2' => "Un avion marqué « en vol » alors qu'aucun vol n'est en cours sur lui est libéré",
+    'doc_cleanup_reservations_vols3' => "L'administrateur reçoit un mail qui liste les avions libérés (aucun mail s'il n'y en a pas).",
+    'doc_cleanup_reservations_vols4' => "Pendant un vol, SimAddon envoie sa position toutes les 30 secondes, même en pause : tant que SimAddon tourne, un vol en cours n'est pas libéré. L'arrivée du vol sur le site libère aussi l'avion.",
     'doc_cleanup_reservations_automatisation_title' => 'Automatisation & utilisation',
     'doc_cleanup_reservations_auto1' => 'Fréquence recommandée : toutes les 10-15 minutes.',
     'doc_cleanup_reservations_auto2' => 'Peut être lancé manuellement ou via CRON.',

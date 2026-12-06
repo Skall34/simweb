@@ -41,6 +41,16 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
     </section>
     
     <section>
+        <h2><?= t('doc_cleanup_reservations_vols_title') ?></h2>
+        <ul>
+            <li><?= t('doc_cleanup_reservations_vols1') ?> (<code>Live_FLIGHTS.derniere_maj</code>)</li>
+            <li><?= t('doc_cleanup_reservations_vols2') ?> (<code>FLOTTE.en_vol = 0</code>)</li>
+            <li><?= t('doc_cleanup_reservations_vols3') ?></li>
+            <li><?= t('doc_cleanup_reservations_vols4') ?></li>
+        </ul>
+    </section>
+    
+    <section>
         <h2><?= t('doc_cleanup_reservations_automatisation_title') ?></h2>
         <ul>
             <li><?= t('doc_cleanup_reservations_auto1') ?></li>

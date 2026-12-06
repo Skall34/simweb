@@ -28,8 +28,10 @@
  - {status: 'error', message: '❌ Erreur SQL : ...'} : Erreur serveur (HTTP 500)
 
  Fonctionnement :
- - Si flying=1 : INSERT ou UPDATE dans Live_FLIGHTS + en_vol=1 dans FLOTTE
+ - Si flying=1 : INSERT ou UPDATE dans Live_FLIGHTS (derniere_maj = maintenant) + en_vol=1 dans FLOTTE
  - Si flying=0 : DELETE de Live_FLIGHTS + en_vol=0 dans FLOTTE
+ - Filets si flying=0 se perd (06/12/2026) : l'arrivée du vol libère l'avion (mettreAJourFlotte),
+   et cleanup_orphan_reservations.php libère un avion sans nouvelle position depuis 2 h.
 
  Utilisation :
  - Appelé en continu par SimAddon pour tracker les positions des avions.
@@ -82,26 +84,48 @@ $longitude = doubleval($data['longitude']);
 // Insertion en base
 try {
     if ($flying == 1) {
-        $stmt = $pdo->prepare("INSERT INTO Live_FLIGHTS (
-            Callsign, ICAO_Dep, ICAO_Arr, Avion, Latitude, Longitude
-        ) VALUES (
-            :Callsign, :ICAO_Dep, :ICAO_Arr, :Avion, :Latitude, :Longitude
-        )
-        ON DUPLICATE KEY UPDATE
-            ICAO_Dep = VALUES(ICAO_Dep),
-            ICAO_Arr = VALUES(ICAO_Arr),
-            Avion = VALUES(Avion),
-            Latitude = VALUES(Latitude),
-            Longitude = VALUES(Longitude)");
-
-        $stmt->execute([
+        $valeurs = [
             'Callsign'  => $callsign,
             'ICAO_Dep'  => $departure_icao,
             'ICAO_Arr'  => $arrival_icao,
             'Avion'     => $immat,
             'Latitude'  => $latitude,
             'Longitude' => $longitude
-        ]);
+        ];
+        // derniere_maj (migration 016, 06/12/2026) : lue par cleanup_orphan_reservations.php, qui libère
+        // un avion sans nouvelle position depuis 2 h. Toujours réécrite, même si la position n'a pas bougé.
+        try {
+            $stmt = $pdo->prepare("INSERT INTO Live_FLIGHTS (
+                Callsign, ICAO_Dep, ICAO_Arr, Avion, Latitude, Longitude, derniere_maj
+            ) VALUES (
+                :Callsign, :ICAO_Dep, :ICAO_Arr, :Avion, :Latitude, :Longitude, NOW()
+            )
+            ON DUPLICATE KEY UPDATE
+                ICAO_Dep = VALUES(ICAO_Dep),
+                ICAO_Arr = VALUES(ICAO_Arr),
+                Avion = VALUES(Avion),
+                Latitude = VALUES(Latitude),
+                Longitude = VALUES(Longitude),
+                derniere_maj = NOW()");
+            $stmt->execute($valeurs);
+        } catch (PDOException $e) {
+            // Migration 016 pas encore passée (colonne inconnue, SQLSTATE 42S22) : requête d'avant
+            if ($e->getCode() !== '42S22') {
+                throw $e;
+            }
+            $stmt = $pdo->prepare("INSERT INTO Live_FLIGHTS (
+                Callsign, ICAO_Dep, ICAO_Arr, Avion, Latitude, Longitude
+            ) VALUES (
+                :Callsign, :ICAO_Dep, :ICAO_Arr, :Avion, :Latitude, :Longitude
+            )
+            ON DUPLICATE KEY UPDATE
+                ICAO_Dep = VALUES(ICAO_Dep),
+                ICAO_Arr = VALUES(ICAO_Arr),
+                Avion = VALUES(Avion),
+                Latitude = VALUES(Latitude),
+                Longitude = VALUES(Longitude)");
+            $stmt->execute($valeurs);
+        }
 
         //met à jour le statut de l'avion dans la table FLOTTE
         $stmt2 = $pdo->prepare("UPDATE FLOTTE SET en_vol = '1' WHERE immat = :immat");
