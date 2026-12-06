@@ -2,6 +2,7 @@
 # =============================================================================
 # Batterie de non-régression simweb (Docker local, jamais contre la prod)
 # Usage : bash docker-test/run_tests.sh   (démarre docker, prépare les données, lance les tests)
+#         SECTIONS="23 25" bash docker-test/run_tests.sh   (sections 0 et 1 + celles demandées, pendant le travail)
 # Mode d'emploi : docker-test/CAS_DE_TESTS.md. Lancée par githooks/pre-push.
 # =============================================================================
 set -u
@@ -11,8 +12,21 @@ cd "$(dirname "$0")"
 # Rapport HTML (rapport_tests.html) : le script se relance lui-même, sortie copiée dans run_last.log
 if [ -z "${RT_INNER:-}" ]; then
   T0=$(date +%s)
-  RT_INNER=1 bash "$(basename "$0")" "$@" 2>&1 | tee run_last.log
+  SCRIPT="$(basename "$0")"
+  if [ -n "${SECTIONS:-}" ]; then
+    # Batterie partielle : garde l'en-tête, les sections 0 et 1 (Docker, données), les sections demandées et le résultat
+    awk -v liste=" 0 1 $SECTIONS " '
+      /^echo "== [0-9]+\. / { n=$0; sub(/^echo "== /,"",n); sub(/\..*/,"",n); garder=index(liste," " n " ")>0 }
+      /^echo "== Résultat/ { garder=1 }
+      # section sautée : on garde les fonctions sur une ligne et les identifiants (PID...) utiles aux suivantes
+      NR==1 || garder || !debut || /^[a-z_0-9]+\(\) *\{.*\} *;? *$/ || /^(PID|PID2|AID)=/ { print }
+      /^echo "== 0\. / { debut=1 }' "$SCRIPT" > _run_sections.sh
+    echo "== Batterie PARTIELLE : sections 0 1 $SECTIONS (avant un commit : batterie complète, sans SECTIONS) =="
+    SCRIPT=_run_sections.sh
+  fi
+  RT_INNER=1 bash "$SCRIPT" "$@" 2>&1 | tee run_last.log
   rc=${PIPESTATUS[0]}
+  rm -f _run_sections.sh
   python rapport_tests.py run_last.log "$T0" || echo "!! rapport HTML non généré"
   exit $rc
 fi

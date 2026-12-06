@@ -11,6 +11,8 @@ Le script fait foi : chaque cas y porte un code (`F1`, `A6`, `L4`...) et un libe
 2. Dans Git Bash, depuis la racine du dépôt : `bash docker-test/run_tests.sh`
 3. Résultat attendu : `== Résultat: N OK, 0 KO ==`. Le code de retour est 0 si tout passe.
 
+Batterie partielle pendant le travail : `SECTIONS="23 25" bash docker-test/run_tests.sh` joue les sections 0 et 1 (Docker, données) puis seulement celles demandées (environ 30 s au lieu de 4 min). Des sections sautées, le script garde les fonctions écrites sur une ligne et les identifiants `PID`, `PID2`, `AID` ; si une section a besoin d'autre chose défini plus haut, ajouter la section qui le définit. Le hook pre-push lance toujours la batterie complète.
+
 Le premier passage crée `docker-test/config.ini` depuis `config.ini.example` (valeurs fictives).
 Le conteneur web monte le dépôt lui-même : les logs du site (`scripts/logs/`) reçoivent les traces des tests.
 Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers), 21 (sonde mail), 22 (rotation des logs), 23 (mail de réservation en HTML) et 25 (mail au pilote dans sa langue, case « Mon Compte » et son jeton CSRF, langue enregistrée, code sans la migration 015 et rollback).
