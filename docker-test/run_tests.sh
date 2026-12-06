@@ -31,6 +31,10 @@ for i in $(seq 1 60); do curl -s -o /dev/null "$BASE/api/api_getMissions.php" &&
 curl -s -o /dev/null "$BASE/api/api_getMissions.php" || { echo "!! serveur web injoignable sur $BASE"; exit 1; }
 
 echo "== 1. Préparation des données de test =="
+# Migration 015 (PILOTES.langue, mails_actifs) : la base Docker garde son volume, l'installeur ne repasse pas
+if [ "$(docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='PILOTES' AND COLUMN_NAME='langue'")" = "0" ]; then
+  docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/015_pilotes_langue_mails.sql && echo "   migration 015 appliquée"
+fi
 { echo "SET FOREIGN_KEY_CHECKS=0;"; cat seed-test.sql; echo "SET FOREIGN_KEY_CHECKS=1;"; } | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
 HASH=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
 sq "UPDATE PILOTES SET password='$HASH' WHERE callsign='TEST01'"
@@ -1143,6 +1147,8 @@ H23_VA=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/ww
 sq "UPDATE PILOTES SET prenom='<b>Zoé</b>', nom='O\\'Brien & \"Fils\"' WHERE id=$PID"
 sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID OR ligne_id=99301; DELETE FROM LIGNES_REGULIERES WHERE id=99301"
 sq "INSERT INTO LIGNES_REGULIERES (id,icao_dep,icao_arr) VALUES (99301,'ZTSA','ZTSB')"
+# Mail au pilote coupé (case de « Mon Compte ») : dernier.eml est alors le mail admin ; le mail pilote est en section 25
+sq "UPDATE PILOTES SET mails_actifs=0 WHERE id=$PID"
 sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0 WHERE immat='F-TEST3'"
 CJ23=$(mktemp)
 # Jeton CSRF du formulaire de réservation (lu sur la page, comme le ferait le navigateur) : resa_tok <cookies> <ligne_id>
@@ -1157,7 +1163,7 @@ lm(){ [ -s $EML ] && python -I lire_mail.py $EML "$1" 2>&1 | tr -d '\r'; }
 H_HTML=$(lm html); H_TXT=$(lm texte)
 check_eq "H3 mail HTML avec version texte (multipart/alternative)" "multipart/alternative" "$(lm type)"
 check_eq "H4 objet en français avec accents" "[SimWeb] Nouvelle réservation : F-TEST3 (ZTSA → ZTSB)" "$(lm sujet)"
-check_in "H5 HTML : carte d'embarquement" "CARTE D'EMBARQUEMENT · RÉSERVATION" "$H_HTML"
+check_in "H5 HTML : carte d'embarquement (apostrophe échappée par le gabarit)" "CARTE D&#039;EMBARQUEMENT · RÉSERVATION" "$H_HTML"
 check_in "H5b HTML : départ" ">ZTSA</td>" "$H_HTML"
 check_in "H5c HTML : arrivée" ">ZTSB</td>" "$H_HTML"
 check_in "H5d HTML : indicatif" "TEST01" "$H_HTML"
@@ -1201,7 +1207,7 @@ H11=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/h
 check_in "H11 nom en UTF-8 invalide : valeur gardée (octet remplacé, pas de champ vide)" "Jos" "$H11"
 check_in "H11b nom en UTF-8 invalide : Martin présent" "Martin" "$H11"
 sq "DELETE FROM RESERVATIONS WHERE ligne_id=99301; DELETE FROM LIGNES_REGULIERES WHERE id=99301; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
-sq "UPDATE PILOTES SET prenom='Jean', nom='Test' WHERE id=$PID"
+sq "UPDATE PILOTES SET prenom='Jean', nom='Test', mails_actifs=1 WHERE id=$PID"
 rm -f "$CJ23"; docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa
 
 echo "== 24. Page de réservation : jeton CSRF (formulaire du site seulement) =="
@@ -1285,6 +1291,189 @@ rm -f "$CJ24b"
 sq "DELETE FROM simaddon_tokens WHERE token='tst-csrf-k8'"
 sq "DELETE FROM RESERVATIONS WHERE ligne_id=99302; DELETE FROM LIGNES_REGULIERES WHERE id=99302; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
 rm -f "$CJ24"; docker rm -f simweb-smtp-resa >/dev/null 2>&1
+
+echo "== 25. Langue du pilote, mail au pilote à la réservation, case « Mon Compte » (lot 2, 06/12/2026) =="
+# Décisions de JF du 06/12 : langue des mails stockée (PILOTES.langue, migration 015), mail au pilote à la réservation
+# dans sa langue, désabonnement par une case de « Mon Compte » seulement (pas de lien dans les mails).
+VA25=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_NAME;')
+docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa; mkdir -p _mail_resa; chmod 777 _mail_resa 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-resa --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_resa:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-resa python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+PEML=_mail_resa/rcpt_test.eml
+pm(){ [ -s $PEML ] && python -I lire_mail.py $PEML "$1" 2>&1 | tr -d '\r'; }
+langue(){ sq "SELECT langue FROM PILOTES WHERE id=$PID"; }
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID OR ligne_id=99303; DELETE FROM LIGNES_REGULIERES WHERE id=99303"
+sq "INSERT INTO LIGNES_REGULIERES (id,icao_dep,icao_arr) VALUES (99303,'ZTSE','ZTSF')"
+sq "UPDATE PILOTES SET langue='fr', mails_actifs=1, email='test@localhost.local' WHERE id=$PID"
+check_eq "PL1 migration 015 : pilote existant en français, mails actifs" "fr-1" "$(sq "SELECT CONCAT(langue,'-',mails_actifs) FROM PILOTES WHERE id=$PID")"
+# langue : enregistrée quand le pilote connecté change de langue, reprise à la connexion suivante
+CJ25=$(mktemp)
+curl -s -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+check_eq "PL2 connexion sans choix de langue : langue enregistrée inchangée" "fr" "$(langue)"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null "$BASE/pages/mon_compte.php?lang=en"
+check_eq "PL3 le pilote passe le site en anglais : langue enregistrée" "en" "$(langue)"
+curl -s -b "$CJ25" -o /dev/null "$BASE/logout.php"; rm -f "$CJ25"; CJ25=$(mktemp)
+curl -s -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+check_in "PL4 nouvelle connexion : le site reprend l'anglais enregistré" "My Account" "$(curl -s -b "$CJ25" "$BASE/pages/mon_compte.php")"
+rm -f "$CJ25"; CJ25=$(mktemp)
+curl -s -c "$CJ25" -o /dev/null "$BASE/index.php?lang=es"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+check_eq "PL5 langue choisie avant la connexion : enregistrée à la connexion" "es" "$(langue)"
+# mail au pilote à la réservation, dans sa langue
+resa25(){ sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0 WHERE immat='F-TEST3'"
+  rm -f _mail_resa/*.eml
+  curl -s -b "$CJ25" -o /dev/null -w '%{http_code}' -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99303" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$(resa_tok "$CJ25" 99303)"; }
+sq "UPDATE PILOTES SET langue='en', prenom='<b>Zoé</b>' WHERE id=$PID"
+check_eq "PL6 réservation (pilote en anglais) acceptée" "302" "$(resa25)"
+P_HTML=$(pm html); P_TXT=$(pm texte)
+check_eq "PL7 mail reçu par le pilote, HTML + texte" "multipart/alternative" "$(pm type)"
+check_eq "PL7b objet en anglais" "$VA25 · Reservation confirmed: ZTSE → ZTSF" "$(pm sujet)"
+check_in "PL7c carte d'embarquement en anglais" "BOARDING PASS" "$P_HTML"
+check_in "PL7d document déclaré en anglais" '<html lang="en">' "$P_HTML"
+check_in "PL7e salutation avec le prénom échappé" "Hello &lt;b&gt;Zoé&lt;/b&gt;," "$P_HTML"
+not_in "PL7f aucune balise venue du prénom" "<b>Zoé" "$P_HTML"
+check_in "PL7g trajet" ">ZTSE</td>" "$P_HTML"
+check_in "PL7h type d'avion" "A320neo" "$P_HTML"
+check_in "PL7i rappel : la case de « My Account » coupe ces mails" "You can turn these emails off in “My Account” on the website." "$P_HTML"
+not_in "PL7j aucun lien dans le mail (décision de JF)" "<a " "$P_HTML"
+not_in "PL7k pas de texte français dans le mail anglais" "Réservation" "$P_HTML$P_TXT"
+check_in "PL7l version texte : pilote" "Pilot: TEST01" "$P_TXT"
+check_in "PL7m version texte : ligne (numéro traduit)" "Route: ZTSE → ZTSF (No. 99303)" "$P_TXT"
+not_in "PL7m2 pas de « n° » français dans le mail anglais" "n°" "$P_HTML$P_TXT"
+check_in "PL7n version texte : délai d'expiration" "If the flight has not started within" "$P_TXT"
+check_eq "PL8 le mail admin part toujours (2 destinataires)" "2" "$(ls _mail_resa/rcpt_*.eml 2>/dev/null | wc -l | tr -d ' ')"
+check_in "PL8b mail pilote journalisé" "SUCCESS: Mail pilote envoye - pilote_id: $PID - langue: en" "$(tail -n 30 ../scripts/logs/reservations.log)"
+sq "UPDATE PILOTES SET langue='es' WHERE id=$PID"
+resa25 >/dev/null
+check_in "PL9 pilote en espagnol : carte en espagnol" "TARJETA DE EMBARQUE" "$(pm html)"
+check_eq "PL9b objet en espagnol" "$VA25 · Reserva confirmada: ZTSE → ZTSF" "$(pm sujet)"
+# case de « Mon Compte » : coupe le mail pilote, pas le mail admin
+sq "UPDATE PILOTES SET langue='fr', prenom='Jean' WHERE id=$PID"
+check_in "PL10 « Mon Compte » : case cochée par défaut" 'name="mails_actifs" value="1" checked' "$(curl -s -b "$CJ25" "$BASE/pages/mon_compte.php")"
+# Jeton CSRF de « Mon Compte » (case mails, annulation) : compte_tok <cookies>
+compte_tok(){ curl -s -b "$1" "$BASE/pages/mon_compte.php" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
+r=$(curl -s -b "$CJ25" -X POST "$BASE/pages/mon_compte.php" --data-urlencode "mails_pref=1")
+check_eq "PL11a case décochée sans jeton : refusée, mails toujours actifs" "1" "$(sq "SELECT mails_actifs FROM PILOTES WHERE id=$PID")"
+check_eq "PL11a2 sans jeton : message au pilote (FR, EN ou ES)" "1" "$(printf '%s' "$r" | grep -cE 'formulaire a expiré|form has expired|formulario ha caducado')"
+r=$(curl -s -b "$CJ25" -X POST "$BASE/pages/mon_compte.php" --data-urlencode "mails_pref=1" --data-urlencode "csrf_token[]=x")
+check_eq "PL11a3 jeton en tableau : refusé sans alerte PHP" "1-0" "$(sq "SELECT mails_actifs FROM PILOTES WHERE id=$PID")-$(printf '%s' "$r" | grep -c 'Warning')"
+r=$(curl -s -b "$CJ25" -X POST "$BASE/pages/mon_compte.php" --data-urlencode "mails_pref=1" --data-urlencode "csrf_token=$(compte_tok "$CJ25")")
+check_eq "PL11 case décochée : mails coupés en base" "0" "$(sq "SELECT mails_actifs FROM PILOTES WHERE id=$PID")"
+not_in "PL11b case affichée décochée" 'name="mails_actifs" value="1" checked' "$r"
+resa25 >/dev/null
+check_eq "PL12 mails coupés : aucun mail au pilote" "non" "$([ -s $PEML ] && echo oui || echo non)"
+check_eq "PL12b mails coupés : le mail admin part quand même" "oui" "$([ -s _mail_resa/dernier.eml ] && echo oui || echo non)"
+check_in "PL12c choix journalisé" "Mail pilote non envoye (desabonne) - pilote_id: $PID" "$(tail -n 30 ../scripts/logs/reservations.log)"
+curl -s -b "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "mails_pref=1" --data-urlencode "mails_actifs=1" --data-urlencode "csrf_token=$(compte_tok "$CJ25")"
+# annulation de réservation dans « Mon Compte » : protégée par le même jeton (lot 2, 06/12/2026)
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+resa25 >/dev/null
+RID25=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserved'")
+curl -s -b "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID25"
+check_eq "PL13b annulation sans jeton : réservation intacte" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID25")"
+check_in "PL13c le bouton d'annulation porte le jeton" 'name="csrf_token"' "$(curl -s -b "$CJ25" "$BASE/pages/mon_compte.php" | grep -A1 'form-cancel-reservation')"
+curl -s -b "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID25" --data-urlencode "csrf_token=$(compte_tok "$CJ25")"
+check_eq "PL13d annulation avec le jeton de la page : réservation annulée" "cancelled" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID25")"
+check_eq "PL13e annulation : l'avion est libéré" "0" "$(sq "SELECT reservee FROM FLOTTE WHERE immat='F-TEST3'")"
+check_eq "PL13 case recochée : mails actifs" "1" "$(sq "SELECT mails_actifs FROM PILOTES WHERE id=$PID")"
+# (testeur, 06/12/2026, 2e passage) « Mon Compte » : la page chargée AVANT une autre action du pilote garde un jeton valable
+# PL22 : page ouverte, le pilote change son mot de passe (session_regenerate_id) puis annule avec le formulaire déjà affiché
+resa25 >/dev/null
+RID22=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserved'")
+T22=$(compte_tok "$CJ25")
+HASH22=$(sq "SELECT password FROM PILOTES WHERE id=$PID")
+check_eq "PL22 jeton lu sur la page" "1" "$([ -n "$T22" ] && echo 1 || echo 0)"
+r=$(curl -s -b "$CJ25" -c "$CJ25" -X POST "$BASE/pages/mon_compte.php?lang=fr" --data-urlencode "old_password=testpw" --data-urlencode "new_password=tmppw12345" --data-urlencode "new_password_confirm=tmppw12345")
+check_in "PL22b changement de mot de passe toujours accepté (sans jeton, comme avant)" "Mot de passe modifié avec succès." "$r"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID22" --data-urlencode "csrf_token=$T22"
+check_eq "PL22c annulation avec la page ouverte avant le changement de mot de passe" "cancelled" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID22")"
+sq "UPDATE PILOTES SET password='$HASH22' WHERE id=$PID"
+check_eq "PL22d mot de passe d'origine remis (connexion avec testpw)" "$BASE/index.php" "$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")"
+# PL23 : page ouverte, connexion SimAddon dans le même navigateur (même session), puis annulation avec l'ancien formulaire
+resa25 >/dev/null
+RID23=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserved'")
+T23=$(compte_tok "$CJ25")
+sq "DELETE FROM simaddon_tokens WHERE token='tst-cpt-23'"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw" --data-urlencode "token=tst-cpt-23" --data-urlencode "redirect=http://127.0.0.1:54321/simaddon-callback/"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID23" --data-urlencode "csrf_token=$T23"
+check_eq "PL23 annulation après une connexion SimAddon dans le même navigateur" "cancelled" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID23")"
+# PL24 : déconnexion puis nouvelle connexion : l'ancien formulaire est refusé avec un message, la réservation reste, le nouveau formulaire marche
+resa25 >/dev/null
+RID24=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserved'")
+T24=$(compte_tok "$CJ25")
+curl -s -b "$CJ25" -o /dev/null "$BASE/logout.php"; rm -f "$CJ25"; CJ25=$(mktemp)
+curl -s -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+r=$(curl -s -b "$CJ25" -c "$CJ25" -X POST "$BASE/pages/mon_compte.php?lang=fr" --data-urlencode "cancel_reservation_id=$RID24" --data-urlencode "csrf_token=$T24")
+check_eq "PL24 ancien formulaire après reconnexion : réservation intacte" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID24")"
+check_in "PL24b ... avec le message d'expiration, sans erreur" "formulaire a expiré" "$r"
+check_in "PL24c ... et la réservation reste affichée avec un nouveau bouton" "cancel_reservation_id" "$r"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID24" --data-urlencode "csrf_token=$(compte_tok "$CJ25")"
+check_eq "PL24d nouveau formulaire : annulation acceptée" "cancelled" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID24")"
+# PL25 : jeton valable mais réservation d'un autre pilote : toujours refusée (le jeton ne remplace pas le contrôle du propriétaire)
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+resa25 >/dev/null
+RID25b=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserved'")
+sq "UPDATE RESERVATIONS SET pilote_id=pilote_id+1000000 WHERE id=$RID25b"
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID25b" --data-urlencode "csrf_token=$(compte_tok "$CJ25")"
+check_eq "PL25 réservation d'un autre pilote : intacte malgré un jeton valable" "reserved" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID25b")"
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'; DELETE FROM simaddon_tokens WHERE token='tst-cpt-23'"
+# (testeur, 06/12/2026) enchaînements réels non couverts plus haut
+# PL17 : langue enregistrée inconnue (valeur écrite à la main) : le mail part en français, pas de page blanche
+sq "UPDATE PILOTES SET langue='de' WHERE id=$PID"
+check_eq "PL17 langue inconnue en base : réservation acceptée" "302" "$(resa25)"
+check_eq "PL17b langue inconnue : mail pilote en français" "$VA25 · Réservation confirmée : ZTSE → ZTSF" "$(pm sujet)"
+# PL18 : adresse du pilote invalide : réservation et mail admin intacts, mail pilote tracé comme non envoyé
+sq "UPDATE PILOTES SET langue='fr', email='pas-un-mail' WHERE id=$PID"
+check_eq "PL18 adresse invalide : réservation acceptée" "302" "$(resa25)"
+check_eq "PL18b adresse invalide : aucun mail pilote" "non" "$([ -s $PEML ] && echo oui || echo non)"
+check_eq "PL18c adresse invalide : le mail admin part" "oui" "$([ -s _mail_resa/dernier.eml ] && echo oui || echo non)"
+check_in "PL18d adresse invalide : tracé" "Mail pilote non envoye (adresse invalide) - pilote_id: $PID" "$(tail -n 30 ../scripts/logs/reservations.log)"
+sq "UPDATE PILOTES SET email='test@localhost.local' WHERE id=$PID"
+# PL19 : le pilote change la langue avec le sélecteur du site (GET ?lang=), puis réserve : le mail suit sa nouvelle langue
+curl -s -b "$CJ25" -c "$CJ25" -o /dev/null "$BASE/pages/lignes_regulieres.php?lang=en"
+check_eq "PL19 sélecteur de langue sur une page : langue enregistrée" "en" "$(langue)"
+check_eq "PL19b réservation juste après : acceptée" "302" "$(resa25)"
+check_eq "PL19c le mail suit la langue choisie à l'instant" "$VA25 · Reservation confirmed: ZTSE → ZTSF" "$(pm sujet)"
+# PL20 : connexion depuis SimAddon (jeton), page de connexion ouverte d'abord comme le fait le navigateur ; langue enregistrée reprise
+sq "DELETE FROM simaddon_tokens WHERE token='tst-lang-1'"
+sq "UPDATE PILOTES SET langue='es' WHERE id=$PID"
+CJ25S=$(mktemp)
+curl -s -b "$CJ25S" -c "$CJ25S" -o /dev/null "$BASE/login.php?token=tst-lang-1&redirect=http://127.0.0.1:54321/simaddon-callback/"
+LOC25=$(curl -s -b "$CJ25S" -c "$CJ25S" -o /dev/null -w '%{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw" --data-urlencode "token=tst-lang-1" --data-urlencode "redirect=http://127.0.0.1:54321/simaddon-callback/")
+check_in "PL20 connexion SimAddon : retour vers SimAddon inchangé" "127.0.0.1:54321/simaddon-callback/" "$LOC25"
+check_eq "PL20b connexion SimAddon : jeton valide" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/api_check_session.php?token=tst-lang-1")"
+check_in "PL20c connexion SimAddon : le site reprend l'espagnol enregistré" "Mi Cuenta" "$(curl -s -b "$CJ25S" "$BASE/pages/mon_compte.php")"
+check_eq "PL20d connexion SimAddon : langue enregistrée intacte" "es" "$(langue)"
+sq "DELETE FROM simaddon_tokens WHERE token='tst-lang-1'"; rm -f "$CJ25S"
+# PL21 : « Mon Compte » dans les trois langues, sans clé de traduction brute ni avertissement PHP
+for l in fr en es; do
+  MC=$(curl -s -b "$CJ25" -c "$CJ25" "$BASE/pages/mon_compte.php?lang=$l")
+  not_in "PL21 Mon Compte ($l) : aucune clé account_mails_ brute" "account_mails_" "$MC"
+  not_in "PL21b Mon Compte ($l) : aucun avertissement PHP" "Warning:" "$MC"
+done
+sq "UPDATE PILOTES SET langue='fr' WHERE id=$PID"
+# code livré avant la migration (colonnes absentes) : réservation et mail admin intacts, mail pilote seulement tracé
+sq "ALTER TABLE PILOTES DROP COLUMN mails_actifs, DROP COLUMN langue"
+check_eq "PL14 sans la migration : réservation acceptée" "302" "$(resa25)"
+check_eq "PL14b sans la migration : mail admin parti" "oui" "$([ -s _mail_resa/dernier.eml ] && echo oui || echo non)"
+check_in "PL14c sans la migration : erreur du mail pilote tracée" "EXCEPTION: Erreur mail pilote" "$(tail -n 30 ../scripts/logs/reservations.log)"
+check_eq "PL14d sans la migration : « Mon Compte » s'affiche sans la case" "200-0" "$(curl -s -b "$CJ25" -o /tmp/_mc25.html -w '%{http_code}' "$BASE/pages/mon_compte.php")-$(grep -c 'mails_actifs' /tmp/_mc25.html)"
+curl -s -c "$CJ25" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+check_eq "PL14e sans la migration : connexion possible" "200" "$(curl -s -b "$CJ25" -o /dev/null -w '%{http_code}' "$BASE/pages/mon_compte.php?lang=en")"
+docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/015_pilotes_langue_mails.sql
+check_eq "PL15 migration rejouée sur la base sans colonnes" "fr-1" "$(sq "SELECT CONCAT(langue,'-',mails_actifs) FROM PILOTES WHERE id=$PID")"
+# rollback écrit dans la migration, sur une copie de la table
+sq "DROP TABLE IF EXISTS _m15_PILOTES; CREATE TABLE _m15_PILOTES AS SELECT id, callsign FROM PILOTES"
+sed 's/`PILOTES`/`_m15_PILOTES`/' ../install/sql_database/migrations/015_pilotes_langue_mails.sql | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
+check_eq "PL16 migration sur une copie : valeurs par défaut pour toutes les lignes" "0" "$(sq "SELECT COUNT(*) FROM _m15_PILOTES WHERE langue<>'fr' OR mails_actifs<>1")"
+RB=$(grep -o 'ALTER TABLE `PILOTES` DROP COLUMN.*;' ../install/sql_database/migrations/015_pilotes_langue_mails.sql | sed 's/`PILOTES`/`_m15_PILOTES`/')
+sq "$RB"
+check_eq "PL16b rollback de la migration : colonnes retirées" "0" "$(sq "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='_m15_PILOTES' AND COLUMN_NAME IN ('langue','mails_actifs')")"
+sq "DROP TABLE IF EXISTS _m15_PILOTES"
+sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; DELETE FROM LIGNES_REGULIERES WHERE id=99303; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
+sq "UPDATE PILOTES SET prenom='Jean', nom='Test', langue='fr', mails_actifs=1 WHERE id=$PID"
+rm -f "$CJ25" /tmp/_mc25.html; docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

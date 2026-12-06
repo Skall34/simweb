@@ -147,7 +147,9 @@ Pilote → pages/reserver_ligne.php
     ├─ Vérification disponibilité (RESERVATIONS)
     ├─ Vérification localisation avion (FLOTTE)
     ├─ Création réservation (expires_at = NOW() + 24h)
+    ├─ Redirection du pilote d'abord (session_write_close, fastcgi_finish_request) : les mails partent ensuite, sans faire attendre la page
     ├─ Mail à l'admin (HTML + version texte, mailReservationContenu(), log scripts/logs/reservations.log ; un échec du mail n'annule jamais la réservation)
+    ├─ Mail au pilote dans sa langue (PILOTES.langue), sauf case décochée dans « Mon Compte » (PILOTES.mails_actifs = 0) ; mailReservationPiloteContenu(), 3 essais, 30 s au plus
     ├─ API accessible via api_check_reservation.php
     └─ Expiration auto via scripts/expire_reservations.php (cron daily)
 ```
@@ -212,7 +214,8 @@ CREATE TABLE PILOTES (
   niveau_admin TINYINT DEFAULT 0,            -- 0=pilote, 1=admin, 2=superadmin
   actif TINYINT DEFAULT 1,                   -- Compte activé ?
   date_inscription DATETIME DEFAULT CURRENT_TIMESTAMP,
-  langue VARCHAR(2) DEFAULT 'fr',            -- fr|en|es
+  langue CHAR(2) NOT NULL DEFAULT 'fr',      -- fr|en|es : langue des mails (migration 015), suit le choix du drapeau sur le site
+  mails_actifs TINYINT(1) NOT NULL DEFAULT 1, -- 0 = mails de réservation et de vol coupés (case « Mon Compte ») ; salaire et promotion partent toujours
   created_at TIMESTAMP,
   updated_at TIMESTAMP,
   INDEX idx_callsign (callsign),
@@ -1078,6 +1081,12 @@ error_reporting(DEBUG_MODE ? E_ALL : E_ERROR);
 Les lignes « Retry N/N » et « Verrou d'envoi acquis/libéré » ont été retirées des traces (doublon et bruit) ; la ligne « Attente avant retry » donne l'attente réelle.
 
 **Mails HTML mis en page (depuis décembre 2026).** `sendSummaryMail()` envoie en HTML dès que le corps contient une balise. La version texte (pour les messageries sans HTML) est alors calculée en retirant les balises, sur une seule ligne, sauf si l'appelant la fournit avec l'option `altBody` (ignorée si elle est vide) : `sendSummaryMail($objet, $html, null, 10, ['altBody' => $texte])`. Premier mail mis en page : la nouvelle réservation envoyée à l'admin (`pages/reserver_ligne.php`), construit par `mailReservationContenu()` (`includes/mail_utils.php`) : carte d'embarquement, styles en ligne (obligatoires dans un mail), toutes les valeurs échappées, nom de la compagnie pris dans `VA_NAME`, français seul (mail adressé à l'admin). Il donne l'indicatif, le prénom et le nom du pilote (s'ils sont renseignés), la ligne, l'immatriculation, le type d'avion et l'heure de réservation. L'objet devient `[SimWeb] Nouvelle réservation : <immat> (<départ> → <arrivée>)`, avec accent et flèche, au lieu de `Nouvelle reservation … ->` : une règle de tri sur l'ancien objet est à mettre à jour. Lecture d'un échec : voir les codes SMTP plus haut.
+
+**Gabarit commun des mails (lot 2, décembre 2026).** `includes/mail_utils.php` fournit les briques : `mailGabarit($lang, $titre, $bandeau, $lignes, $pied)` (cadre, en-tête au nom de `VA_NAME`, pied), `mailLigneTexte`, `mailLigneTrajet`, `mailLigneColonnes`, `mailEchapper`, et `mailPiedPilote($lang)` (mail automatique ; rappel que ces mails se coupent dans « Mon Compte », sans lien de désabonnement : choix de JF). Les textes des mails aux pilotes sont des clés `mail_*` traduites (FR, EN, ES) lues par `t_mail()` dans la langue du pilote. Le mail de confirmation de réservation au pilote est construit par `mailReservationPiloteContenu($donnees, $lang)` ; son échec n'annule rien et se lit dans `reservations.log` (`Echec envoi mail pilote`, `Mail pilote non envoye (adresse invalide|desabonne)`).
+
+**Langue du pilote.** Elle est enregistrée dans `PILOTES.langue` quand le pilote change de drapeau en étant connecté (`lang.php`, écriture en fin de page avec la connexion de la page), ou à la connexion si une langue a été choisie avant (`login.php`) ; sinon la connexion reprend la langue enregistrée. Sans la colonne (migration 015 pas encore jouée), rien ne casse : seul le mail au pilote manque.
+
+**Jeton CSRF de « Mon Compte ».** La case des mails et l'annulation d'une réservation exigent le jeton de session `compte_csrf` (comme `reserver_ligne.php`) ; sans jeton valide : message `account_error_csrf`, rien n'est modifié.
 
 #### 2. "Vol doublon détecté" (faux positif)
 **Cause :** Fonction `detecterDoublonVol()` incluait `note_du_vol`  

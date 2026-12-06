@@ -10,6 +10,10 @@ function langue_autorisee($lang) {
 
 function load_lang() {
     if (isset($_GET['lang']) && langue_autorisee($_GET['lang'])) {
+        if (isset($_SESSION['user']['id']) && ($_SESSION['lang'] ?? null) !== $_GET['lang']) {
+            // Pilote connecté qui change de langue : enregistrée en fin de page (langue de ses mails)
+            $_SESSION['langue_a_enregistrer'] = $_GET['lang'];
+        }
         $_SESSION['lang'] = $_GET['lang'];
     }
 
@@ -30,6 +34,29 @@ function load_lang() {
 }
 
 $LANG = load_lang();
+
+/**
+ * Enregistre dans PILOTES.langue la langue choisie par le pilote connecté (langue de ses mails).
+ * Appelée en fin de page, avec la connexion $pdo que la page a ouverte : aucune connexion en plus.
+ * Si la page n'a pas de connexion, ou si la colonne manque (migration 015), on réessaie à la page suivante.
+ */
+function langue_pilote_enregistrer() {
+    $lang = $_SESSION['langue_a_enregistrer'] ?? null;
+    $id = $_SESSION['user']['id'] ?? null;
+    $pdo = $GLOBALS['pdo'] ?? null;
+    if (!langue_autorisee($lang) || !$id || !($pdo instanceof PDO)) {
+        return;
+    }
+    try {
+        $pdo->prepare('UPDATE PILOTES SET langue = ? WHERE id = ?')->execute([$lang, (int)$id]);
+        unset($_SESSION['langue_a_enregistrer']);
+    } catch (\Throwable $e) {
+        // colonne absente ou base indisponible : nouvel essai à la page suivante
+    }
+}
+if (!empty($_SESSION['langue_a_enregistrer'])) {
+    register_shutdown_function('langue_pilote_enregistrer');
+}
 
 function t($key, $params = []) {
     global $LANG;

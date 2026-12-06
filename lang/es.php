@@ -2109,5 +2109,34 @@ Costo total mantenimiento: 1.000,00 €
 2025-07-01 03:00:01 Valor total de la flota activa: 12000000
 2025-07-01 03:00:01 Seguro registrado: 10 000,00 € | Seguro mensual — 1% anual sobre la flota activa (24 aviones, valor 12 000 000,00 €)
 2025-07-01 03:00:01 Proceso terminado.',
+
+    // --- Mails aux pilotes (gabarit HTML, 06/12/2026) ---
+    'mail_pilote_hello' => 'Hola, {prenom}:',
+    'mail_pilote_hello_anon' => 'Hola:',
+    'mail_pilote_settings_hint' => 'Puede desactivar estos correos desde «Mi Cuenta», en el sitio web.',
+    'mail_pilote_footer_auto' => 'Mensaje automático de {compagnie}',
+    'mail_lbl_departure' => 'SALIDA',
+    'mail_lbl_arrival' => 'LLEGADA',
+    'mail_lbl_pilot' => 'PILOTO',
+    'mail_lbl_aircraft' => 'AERONAVE',
+    'mail_lbl_line' => 'LÍNEA',
+    'mail_lbl_line_number' => 'n.º {num}',
+    'mail_lbl_reserved_on' => 'RESERVADO EL',
+    'mail_lbl_pilot_text' => 'Piloto:',
+    'mail_lbl_line_text' => 'Línea:',
+    'mail_lbl_aircraft_text' => 'Aeronave:',
+    'mail_lbl_reserved_on_text' => 'Reservado el:',
+    'mail_resa_pilote_subject' => '{compagnie} · Reserva confirmada: {dep} → {arr}',
+    'mail_resa_pilote_banner' => 'TARJETA DE EMBARQUE',
+    'mail_resa_pilote_intro' => 'Su reserva está confirmada. ¡Buen vuelo!',
+    'mail_resa_pilote_expiry' => 'Si el vuelo no ha comenzado en {heures} horas, la reserva podrá liberarse automáticamente.',
+
+    // --- Mon compte : mails de réservation et de vol ---
+    'account_mails_note' => 'Los correos de salario y de promoción se envían siempre.',
+    'account_mails_title' => 'Correos',
+    'account_mails_label' => 'Recibir los correos de reservas y vuelos',
+    'account_mails_save' => 'Guardar',
+    'account_error_csrf' => 'El formulario ha caducado o no procede de este sitio: no se ha modificado nada. Inténtelo de nuevo.',
+    'account_mails_saved' => 'Preferencia guardada.',
 ];
 ?>

@@ -108,6 +108,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$csrfRefuse) {
                 }
             $pdo->commit();
             $message = t('reserver_ligne_success');
+            // Confirmation et redirection d'abord ; les mails (admin puis pilote, avec réessais) partent ensuite.
+            // Avec PHP-FPM (OVH), fastcgi_finish_request() rend la main au navigateur avant les mails ;
+            // sans (Apache mod_php du Docker local), la redirection arrive après les mails, comme avant.
+            $_SESSION['flash_reserved'] = 1;
+            session_write_close();
+            header('Location: lignes_regulieres.php');
+            ignore_user_abort(true); // un navigateur fermé n'interrompt pas l'envoi des mails
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
             // Mail à l'admin : HTML (carte d'embarquement) + version texte, voir mailReservationContenu()
             $timestamp = date('Y-m-d H:i:s');
             try {
@@ -163,9 +173,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$csrfRefuse) {
                 // Throwable : une erreur dans le mail ne doit jamais empêcher la confirmation (réservation déjà enregistrée)
                 logMsg("[$timestamp] EXCEPTION: Erreur mail reservation: " . $e->getMessage(), __DIR__ . '/../scripts/logs/reservations.log');
             }
-            // set a session flash and redirige vers la liste pour afficher le message de confirmation
-            $_SESSION['flash_reserved'] = 1;
-            header('Location: lignes_regulieres.php');
+            // Mail au pilote (sa langue, sauf s'il a décoché la case de « Mon Compte ») : bloc à part, son échec ne touche ni la réservation
+            // ni le mail admin. Sans la migration 015 (colonnes absentes) : pas de mail pilote, tracé dans le log.
+            try {
+                $stmtP = $pdo->prepare('SELECT prenom, email, langue, mails_actifs FROM PILOTES WHERE id = ?');
+                $stmtP->execute([$pilote_id]);
+                $pp = $stmtP->fetch(PDO::FETCH_ASSOC) ?: [];
+                if (empty($pp['mails_actifs'])) {
+                    logMsg("[$timestamp] Mail pilote non envoye (desabonne) - pilote_id: $pilote_id", __DIR__ . '/../scripts/logs/reservations.log');
+                } elseif (!filter_var($pp['email'] ?? '', FILTER_VALIDATE_EMAIL)) {
+                    logMsg("[$timestamp] Mail pilote non envoye (adresse invalide) - pilote_id: $pilote_id", __DIR__ . '/../scripts/logs/reservations.log');
+                } else {
+                    $delai = 24;
+                    $stmtD = $pdo->query("SELECT valeur FROM VARIABLES_CONFIG WHERE nom = 'reservation_timeout_hours' LIMIT 1");
+                    $vD = $stmtD ? $stmtD->fetchColumn() : false;
+                    if ($vD !== false && (int)$vD > 0) {
+                        $delai = (int)$vD;
+                    }
+                    $cp = mailReservationPiloteContenu([
+                        'callsign' => $_SESSION['user']['callsign'] ?? '',
+                        'prenom' => $pp['prenom'] ?? '',
+                        'icao_dep' => $ligne['icao_dep'],
+                        'icao_arr' => $ligne['icao_arr'],
+                        'ligne_id' => $ligne_id,
+                        'immat' => $immat,
+                        'type_avion' => $typeAvion ?? '',
+                        'date' => time(),
+                        'delai_heures' => $delai,
+                    ], $pp['langue'] ?? 'fr');
+                    // Trace avant l'envoi : une coupure du script par l'hébergeur se voit dans le log
+                    logMsg("[$timestamp] Envoi mail pilote - pilote_id: $pilote_id - langue: " . ($pp['langue'] ?? 'fr'), __DIR__ . '/../scripts/logs/reservations.log');
+                    // Moins critique que le mail admin : 3 essais, 30 s d'attente au plus (adresse morte : pas 2 min de blocage)
+                    $rP = sendSummaryMail($cp['subject'], $cp['html'], $pp['email'], 3, ['altBody' => $cp['text'], 'maxTotalWaitSeconds' => 30]);
+                    if ($rP === true || (is_array($rP) && !empty($rP['success']))) {
+                        logMsg("[$timestamp] SUCCESS: Mail pilote envoye - pilote_id: $pilote_id - langue: " . ($pp['langue'] ?? 'fr'), __DIR__ . '/../scripts/logs/reservations.log');
+                    } else {
+                        $errP = is_array($rP) ? ($rP['error'] ?? '') : (string)$rP;
+                        logMsg("[$timestamp] ERREUR: Echec envoi mail pilote - pilote_id: $pilote_id : $errP", __DIR__ . '/../scripts/logs/reservations.log');
+                    }
+                }
+            } catch (\Throwable $e) {
+                logMsg("[$timestamp] EXCEPTION: Erreur mail pilote: " . $e->getMessage(), __DIR__ . '/../scripts/logs/reservations.log');
+            }
             exit;
         } catch (Exception $e) {
             $pdo->rollBack();

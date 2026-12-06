@@ -106,8 +106,16 @@ colonnes seraient affectées (aucun cas documenté) — d'où `003_pistes_rollba
 - `014_last_update_variable.sql` — remplace `AEROPORTS_LAST_ADMIN_UPDATE` par la clé
   `aeroports_last_admin_update` dans `VARIABLES_CONFIG`. Ordre : code PHP d'abord
   (lecture avec repli), puis migration.
+- `015_pilotes_langue_mails.sql` — ajoute à `PILOTES` la langue du pilote (`langue` char(2),
+  'fr' par défaut, langue de ses mails) et sa préférence de mails (`mails_actifs` tinyint(1),
+  1 par défaut, case de « Mon Compte »). **Sauvegarder `PILOTES` avant** (export structure +
+  données, et `SHOW CREATE TABLE PILOTES`). Ordre : migration d'abord, puis le code PHP du
+  lot 2 des mails (qui supporte aussi l'absence des colonnes : seul le mail au pilote manque,
+  tracé dans `reservations.log`). Contrôle après : `SHOW COLUMNS FROM PILOTES LIKE 'langue'`
+  et `... LIKE 'mails_actifs'`. Un second passage échoue sur « Duplicate column » : sans
+  conséquence. Rollback en fin de fichier (perd les langues et préférences enregistrées).
 
-> Ordre conseillé sur base existante : 010 → 010b → 011 → (code PHP) → 012 → 013 → 014.
+> Ordre conseillé sur base existante : 010 → 010b → 011 → (code PHP) → 012 → 013 → 014 → 015 → (code PHP du lot 2 des mails).
 > Sur la prod, 010 s'est arrêté sur la FK TRACE_GPS (#1452, traces orphelines) : les index
 > sont posés, la FK non. Il suffit de jouer `010b` (recensement + nettoyage + FK), pas de
 > relancer 010 (les index existent déjà).

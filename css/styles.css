@@ -22,9 +22,10 @@
     margin: 6px 0;
     padding: 0;
 }
-.form-mdp {
+.form-mdp,
+.form-mails {
     max-width: 400px;
-    margin: 10px 0 0 0; /* Small vertical spacing for change-password form */
+    margin: 10px 0 0 0; /* Small vertical spacing for Mon compte forms */
 }
 .form-row {
     display: flex;
@@ -41,6 +42,10 @@
     border: 1px solid #bbb;
     border-radius: 4px;
 }
+/* Mon compte : préférence des mails de réservation et de vol, bouton d'annulation de réservation */
+.form-mails .checkbox-inline { font-weight: 500; }
+.form-mails-note { color: #555; font-size: 0.9em; margin: 8px 0 12px; }
+.form-cancel-reservation { display: inline; }
 /* Styles pour la documentation technique (calcul de coût, etc.) */
 .container section h2, .container section h3 {
   margin-top: 32px;

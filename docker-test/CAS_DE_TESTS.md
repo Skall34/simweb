@@ -13,8 +13,9 @@ Le script fait foi : chaque cas y porte un code (`F1`, `A6`, `L4`...) et un libe
 
 Le premier passage crée `docker-test/config.ini` depuis `config.ini.example` (valeurs fictives).
 Le conteneur web monte le dépôt lui-même : les logs du site (`scripts/logs/`) reçoivent les traces des tests.
-Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers), 21 (sonde mail), 22 (rotation des logs) et 23 (mail de réservation en HTML).
-En section 23, `fake_smtp.py` reçoit un second argument (un dossier) et y écrit le dernier message accepté (`dernier.eml`) ; `lire_mail.py <fichier.eml> sujet|type|html|texte` le décode pour vérifier l'objet, le type MIME et le contenu des parties HTML et texte.
+Les mails partent vers `fake_smtp.py` (faux serveur, aucun vrai envoi) : sections 14 (crons financiers), 21 (sonde mail), 22 (rotation des logs), 23 (mail de réservation en HTML) et 25 (mail au pilote dans sa langue, case « Mon Compte » et son jeton CSRF, langue enregistrée, code sans la migration 015 et rollback).
+La section 1 applique la migration `015_pilotes_langue_mails.sql` si la colonne `PILOTES.langue` manque (base créée avant le lot 2).
+En sections 23 et 25, `fake_smtp.py` reçoit un second argument (un dossier) et y écrit le dernier message accepté (`dernier.eml`) et un fichier par destinataire (`rcpt_<partie locale de l'adresse>.eml`, pour distinguer le mail admin du mail pilote) ; `lire_mail.py <fichier.eml> sujet|type|html|texte` le décode pour vérifier l'objet, le type MIME et le contenu des parties HTML et texte.
 La section 22 lance `scripts/rotate_logs.php` dans une image `php:8.4-cli` avec l'extension zip (`simweb-php84-zip`, construite au premier passage), sur un dossier de logs jetable, jamais sur `scripts/logs/`. `ROTATE=chemin/vers/un/autre/rotate_logs.php` la rejoue sur une autre version du script (rouge sur l'ancien code).
 Durée normale : environ 3 minutes (plus au premier passage, le temps de construire l'image `simweb-php84-zip` de la section 22). Une section 14 qui dure plusieurs minutes signale un faux SMTP injoignable (cas `C1m`).
 

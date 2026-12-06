@@ -6,6 +6,17 @@ require_once __DIR__ . '/../includes/mot_de_passe.php';
 
 $id = $_SESSION['user']['id'];
 
+// Jeton CSRF des formulaires « mails » et « annuler la réservation » (un par session, comme reserver_ligne.php)
+if (empty($_SESSION['compte_csrf'])) {
+    $_SESSION['compte_csrf'] = bin2hex(random_bytes(32));
+}
+$csrfCompte = $_SESSION['compte_csrf'];
+$csrfRecu = $_POST['csrf_token'] ?? '';
+if (!is_string($csrfRecu)) {
+    $csrfRecu = '';
+}
+$csrfCompteOk = hash_equals($csrfCompte, $csrfRecu);
+
 // Récupération des infos du pilote
 $stmt = $pdo->prepare('SELECT * FROM PILOTES WHERE id = ?');
 $stmt->execute([$id]);
@@ -66,8 +77,26 @@ if (isset($_POST['old_password'], $_POST['new_password'], $_POST['new_password_c
     }
 }
 
+// Mails de réservation et de vol (PILOTES.mails_actifs, migration 015) ; salaire et promotion partent toujours
+$messageMails = '';
+if (isset($_POST['mails_pref']) && !$csrfCompteOk) {
+    $message = 'account_error_csrf';
+} elseif (isset($_POST['mails_pref'])) {
+    $actif = isset($_POST['mails_actifs']) ? 1 : 0;
+    try {
+        $pdo->prepare('UPDATE PILOTES SET mails_actifs = ? WHERE id = ?')->execute([$actif, $id]);
+        $pilote['mails_actifs'] = $actif;
+        $messageMails = 'account_mails_saved';
+        logMsg('Pilote ' . $id . ' : mails de reservation et de vol ' . ($actif ? 'reactives' : 'coupes') . ' (Mon compte)', __DIR__ . '/../scripts/logs/login.log');
+    } catch (\Throwable $e) {
+        $messageMails = '';
+    }
+}
+
 // Annulation d'une réservation (POST)
-if (isset($_POST['cancel_reservation_id'])) {
+if (isset($_POST['cancel_reservation_id']) && !$csrfCompteOk) {
+    $message = 'account_error_csrf';
+} elseif (isset($_POST['cancel_reservation_id'])) {
     $res_id = intval($_POST['cancel_reservation_id']);
     try {
         $pdo->beginTransaction();
@@ -118,6 +147,9 @@ include __DIR__ . '/../includes/menu_logged.php';
         $isSuccess = strpos($texte, t('account_success_keyword')) !== false;
         echo "<div class='" . ($isSuccess ? 'message-success' : 'message-error') . "'>" . htmlspecialchars($texte, ENT_QUOTES) . "</div>";
     }
+    if ($messageMails) {
+        echo "<div class='message-success'>" . htmlspecialchars(t($messageMails), ENT_QUOTES) . "</div>";
+    }
     ?>
 
     <div class="account-grid">
@@ -126,7 +158,7 @@ include __DIR__ . '/../includes/menu_logged.php';
             <?php if (count($reservations) === 0): ?>
                 <p><?= t('account_no_active_reservation') ?></p>
             <?php else: ?>
-                <table class="table-skywings" style="margin-top:8px;">
+                <table class="table-skywings mt-8">
                     <thead>
                         <tr>
                             <th><?= t('account_table_line') ?></th>
@@ -149,7 +181,8 @@ include __DIR__ . '/../includes/menu_logged.php';
                                     }
                                 ?></td>
                                 <td>
-                                    <form method="post" style="display:inline;" class="form-cancel-reservation">
+                                    <form method="post" class="form-cancel-reservation">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfCompte) ?>">
                                         <input type="hidden" name="cancel_reservation_id" value="<?= intval($res['id']) ?>">
                                         <button type="submit" class="btn"><?= t('account_cancel_button') ?></button>
                                     </form>
@@ -194,6 +227,22 @@ include __DIR__ . '/../includes/menu_logged.php';
                     </div>
                 </form>
             </div>
+
+            <?php if (array_key_exists('mails_actifs', $pilote ?: [])): ?>
+            <div class="compte-section">
+                <h3><?= t('account_mails_title') ?></h3>
+                <form method="post" class="form-mails">
+                    <input type="hidden" name="mails_pref" value="1">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfCompte) ?>">
+                    <label class="checkbox-inline">
+                        <input type="checkbox" name="mails_actifs" value="1"<?= !empty($pilote['mails_actifs']) ? ' checked' : '' ?>>
+                        <?= t('account_mails_label') ?>
+                    </label>
+                    <p class="form-mails-note"><?= t('account_mails_note') ?></p>
+                    <button type="submit" class="btn"><?= t('account_mails_save') ?></button>
+                </form>
+            </div>
+            <?php endif; ?>
         </div>
 
         <div class="right-column">
@@ -246,7 +295,7 @@ include __DIR__ . '/../includes/menu_logged.php';
 
             <div class="compte-section">
                 <h3><?= t('account_top3_airports_title') ?></h3>
-                <ol style="margin-left: 2em;">
+                <ol class="inline-ul-margin">
                     <?php foreach ($aeroports as $aero): ?>
                         <li>
                             <?= htmlspecialchars($aero['destination']) ?>

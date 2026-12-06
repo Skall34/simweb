@@ -232,17 +232,106 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     return ['success' => false, 'error' => $lastError, 'attempts' => $attemptsDone, 'log' => $retryLog, 'elapsed' => $totalElapsed];
 }
 
+/*
+-------------------------------------------------------------
+ Mails HTML mis en page (décision du 06/12/2026, _ia hors dépôt)
+ Gabarit commun tiré de la « carte d'embarquement » : fond bleu nuit, carte blanche,
+ bandeau bleu marine (nom de la compagnie à gauche, libellé à droite), pied en pointillés.
+ Styles en ligne : obligatoires dans un mail. Toutes les valeurs passent par mailEchapper().
+-------------------------------------------------------------
+*/
+
+/** Échappement HTML de toute valeur insérée dans un mail (UTF-8 invalide remplacé, jamais une chaîne vide). */
+function mailEchapper($v) {
+    return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** Nom de la compagnie (VA_NAME), « Skywings » si la configuration ne le donne pas. */
+function mailCompagnie() {
+    return defined('VA_NAME') ? (string)VA_NAME : 'Skywings';
+}
+
+/**
+ * Document HTML complet du gabarit commun.
+ * $lang : attribut lang du document ; $titre : <title> (texte brut) ; $bandeau : libellé à droite du bandeau (texte brut) ;
+ * $lignes : lignes de tableau déjà construites (<tr><td colspan="2">...</td></tr>) ; $pied : HTML du pied (déjà échappé).
+ */
+function mailGabarit($lang, $titre, $bandeau, $lignes, $pied) {
+    $e = 'mailEchapper';
+    return '<!DOCTYPE html><html lang="' . $e($lang) . '"><head><meta charset="utf-8"><title>' . $e($titre) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#1a3552;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1a3552;">'
+        . '<tr><td align="center" style="padding:24px 10px;">'
+        . '<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:10px;font-family:\'Segoe UI\',Tahoma,Arial,sans-serif;">'
+        . '<tr>'
+        . '<td style="background:#004080;color:#ffffff;padding:12px 20px;border-radius:10px 0 0 0;font-size:15px;font-weight:bold;">' . $e(strtoupper(mailCompagnie())) . '</td>'
+        . '<td align="right" style="background:#004080;color:#b3c6e0;padding:12px 20px;border-radius:0 10px 0 0;font-size:12px;letter-spacing:1px;">' . $e($bandeau) . '</td>'
+        . '</tr>'
+        . $lignes
+        . '<tr><td colspan="2" style="border-top:2px dashed #b3c6e0;padding:10px 20px;color:#999999;font-size:12px;">' . $pied . '</td></tr>'
+        . '</table>'
+        . '</td></tr></table>'
+        . '</body></html>';
+}
+
+/** Ligne de texte libre (HTML déjà échappé) : salutation, phrase d'introduction. */
+function mailLigneTexte($html) {
+    return '<tr><td colspan="2" style="padding:16px 20px 0;font-size:14px;color:#222222;line-height:1.5;">' . $html . '</td></tr>';
+}
+
+/** Trajet en gros : départ, symbole central (HTML), arrivée, avec leurs libellés (texte brut). */
+function mailLigneTrajet($dep, $arr, $lblDep, $lblArr, $milieu = '✈') {
+    $e = 'mailEchapper';
+    $gris = 'color:#888888;font-size:12px;';
+    return '<tr><td colspan="2" style="padding:18px 20px 6px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+        . '<tr><td style="' . $gris . '">' . $e($lblDep) . '</td><td></td><td align="right" style="' . $gris . '">' . $e($lblArr) . '</td></tr>'
+        . '<tr>'
+        . '<td style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($dep) . '</td>'
+        . '<td align="center" style="font-size:26px;color:#478ED4;">' . $milieu . '</td>'
+        . '<td align="right" style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($arr) . '</td>'
+        . '</tr></table>'
+        . '</td></tr>';
+}
+
+/**
+ * Rangée de colonnes « libellé au-dessus, valeur en gras, précision en dessous ».
+ * $colonnes : liste de ['label' => texte, 'valeur' => HTML déjà échappé, 'sous' => texte facultatif] ;
+ * la dernière colonne est alignée à droite.
+ */
+function mailLigneColonnes(array $colonnes) {
+    $e = 'mailEchapper';
+    $gris = 'color:#888888;font-size:12px;';
+    $valeur = 'font-weight:bold;color:#222222;font-size:14px;';
+    $petit = 'color:#555555;font-size:12px;font-weight:normal;';
+    $n = count($colonnes);
+    $l1 = '';
+    $l2 = '';
+    foreach (array_values($colonnes) as $i => $c) {
+        $align = ($i === $n - 1 && $n > 1) ? ' align="right"' : '';
+        $l1 .= '<td valign="top"' . $align . ' style="' . $gris . '">' . $e($c['label']) . '</td>';
+        $sous = trim((string)($c['sous'] ?? ''));
+        $l2 .= '<td valign="top"' . $align . ' style="' . $valeur . '">' . $c['valeur']
+            . ($sous !== '' ? '<br><span style="' . $petit . '">' . $e($sous) . '</span>' : '') . '</td>';
+    }
+    return '<tr><td colspan="2" style="padding:6px 20px 16px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+        . '<tr>' . $l1 . '</tr><tr>' . $l2 . '</tr></table>'
+        . '</td></tr>';
+}
+
 /**
  * Mail « Nouvelle réservation » envoyé à l'administrateur (pages/reserver_ligne.php),
  * en HTML façon carte d'embarquement, avec une version texte pour les messageries sans HTML.
  * Champs de $d : callsign, pilote_id, pilote_nom, icao_dep, icao_arr, ligne_id, immat, type_avion, date (horodatage).
  * Toutes les valeurs sont échappées (le nom du pilote est saisi à l'inscription). Nom de la compagnie : VA_NAME.
+ * Français seul (mail adressé à l'admin, décision de JF du 06/12/2026).
  * Retour : ['subject' => ..., 'html' => ..., 'text' => ...] ; à envoyer par
  * sendSummaryMail($r['subject'], $r['html'], null, 10, ['altBody' => $r['text']]).
  */
 function mailReservationContenu(array $d) {
-    $e = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); };
-    $compagnie = defined('VA_NAME') ? (string)VA_NAME : 'Skywings';
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
     $callsign = (string)($d['callsign'] ?? '');
     $nom = trim((string)($d['pilote_nom'] ?? ''));
     $dep = (string)($d['icao_dep'] ?? '');
@@ -251,53 +340,19 @@ function mailReservationContenu(array $d) {
     $type = trim((string)($d['type_avion'] ?? ''));
     $ts = isset($d['date']) ? (int)$d['date'] : time();
     $dateLongue = date('d/m/Y', $ts) . ' à ' . date('H:i', $ts);
-    $dateCourte = date('d/m H:i', $ts);
 
     // Objet sur une ligne : jamais de retour à la ligne venu des données
     $subject = preg_replace('/[\r\n]+/', ' ', "[SimWeb] Nouvelle réservation : $immat ($dep → $arr)");
 
-    $gris = 'color:#888888;font-size:12px;';
-    $valeur = 'font-weight:bold;color:#222222;font-size:14px;';
-    $petit = 'color:#555555;font-size:12px;';
-    $html = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>' . $e($subject) . '</title></head>'
-        . '<body style="margin:0;padding:0;background:#1a3552;">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1a3552;">'
-        . '<tr><td align="center" style="padding:24px 10px;">'
-        . '<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:10px;font-family:\'Segoe UI\',Tahoma,Arial,sans-serif;">'
-        . '<tr>'
-        . '<td style="background:#004080;color:#ffffff;padding:12px 20px;border-radius:10px 0 0 0;font-size:15px;font-weight:bold;">' . $e(strtoupper($compagnie)) . '</td>'
-        . '<td align="right" style="background:#004080;color:#b3c6e0;padding:12px 20px;border-radius:0 10px 0 0;font-size:12px;letter-spacing:1px;">CARTE D\'EMBARQUEMENT · RÉSERVATION</td>'
-        . '</tr>'
-        . '<tr><td colspan="2" style="padding:18px 20px 6px;">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
-        . '<tr><td style="' . $gris . '">DÉPART</td><td></td><td align="right" style="' . $gris . '">ARRIVÉE</td></tr>'
-        . '<tr>'
-        . '<td style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($dep) . '</td>'
-        . '<td align="center" style="font-size:26px;color:#478ED4;">✈</td>'
-        . '<td align="right" style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($arr) . '</td>'
-        . '</tr></table>'
-        . '</td></tr>'
-        . '<tr><td colspan="2" style="padding:6px 20px 16px;">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
-        . '<tr>'
-        . '<td valign="top" style="' . $gris . '">PILOTE</td>'
-        . '<td valign="top" style="' . $gris . '">APPAREIL</td>'
-        . '<td valign="top" style="' . $gris . '">LIGNE</td>'
-        . '<td valign="top" align="right" style="' . $gris . '">RÉSERVÉ LE</td>'
-        . '</tr><tr>'
-        . '<td valign="top" style="' . $valeur . '">' . $e($callsign)
-        . ($nom !== '' ? '<br><span style="' . $petit . 'font-weight:normal;">' . $e($nom) . '</span>' : '') . '</td>'
-        . '<td valign="top" style="' . $valeur . '">' . $e($immat)
-        . ($type !== '' ? '<br><span style="' . $petit . 'font-weight:normal;">' . $e($type) . '</span>' : '') . '</td>'
-        . '<td valign="top" style="' . $valeur . '">n°&nbsp;' . $e($d['ligne_id'] ?? '') . '</td>'
-        . '<td valign="top" align="right" style="' . $valeur . '">' . $e($dateCourte) . '</td>'
-        . '</tr></table>'
-        . '</td></tr>'
-        . '<tr><td colspan="2" style="border-top:2px dashed #b3c6e0;padding:10px 20px;color:#999999;font-size:12px;">'
-        . 'Message automatique du site ' . $e($compagnie) . ' · pilote n°&nbsp;' . $e($d['pilote_id'] ?? '') . ' · bon vol&nbsp;!</td></tr>'
-        . '</table>'
-        . '</td></tr></table>'
-        . '</body></html>';
+    $lignes = mailLigneTrajet($dep, $arr, 'DÉPART', 'ARRIVÉE')
+        . mailLigneColonnes([
+            ['label' => 'PILOTE', 'valeur' => $e($callsign), 'sous' => $nom],
+            ['label' => 'APPAREIL', 'valeur' => $e($immat), 'sous' => $type],
+            ['label' => 'LIGNE', 'valeur' => 'n°&nbsp;' . $e($d['ligne_id'] ?? '')],
+            ['label' => 'RÉSERVÉ LE', 'valeur' => $e(date('d/m H:i', $ts))],
+        ]);
+    $pied = 'Message automatique du site ' . $e($compagnie) . ' · pilote n°&nbsp;' . $e($d['pilote_id'] ?? '') . ' · bon vol&nbsp;!';
+    $html = mailGabarit('fr', $subject, "CARTE D'EMBARQUEMENT · RÉSERVATION", $lignes, $pied);
 
     $text = "Bonjour,\n\nUne nouvelle réservation a été effectuée.\n\n"
         . "Pilote : $callsign" . ($nom !== '' ? ", $nom" : '') . " (id : " . ($d['pilote_id'] ?? '') . ")\n"
@@ -305,6 +360,65 @@ function mailReservationContenu(array $d) {
         . "Appareil : $immat" . ($type !== '' ? " ($type)" : '') . "\n"
         . "Réservé le : $dateLongue\n\n"
         . "Ceci est un message automatique du site $compagnie.\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/** Pied des mails envoyés aux pilotes : message automatique + rappel que la case de « Mon Compte » coupe ces mails (pas de lien, JF 06/12/2026). */
+function mailPiedPilote($lang) {
+    $e = 'mailEchapper';
+    return $e(t_mail('mail_pilote_footer_auto', ['compagnie' => mailCompagnie()], $lang))
+        . '<br>' . $e(t_mail('mail_pilote_settings_hint', [], $lang));
+}
+
+/**
+ * Mail « Réservation confirmée » envoyé au pilote, dans sa langue (PILOTES.langue), modèle carte d'embarquement.
+ * Champs de $d : callsign, prenom, icao_dep, icao_arr, ligne_id, immat, type_avion, date, delai_heures (expiration).
+ * Envoyé seulement si PILOTES.mails_actifs = 1 (case de « Mon Compte »).
+ * Retour : ['subject', 'html', 'text'] ; envoi : sendSummaryMail(..., $email, n, ['altBody' => text]).
+ */
+function mailReservationPiloteContenu(array $d, $lang) {
+    // t_mail() et langue_autorisee() viennent de lang.php. Attention (lot 3, API) : si lang.php est chargé pour la
+    // première fois ici, $LANG reste local à cette fonction (t() ne traduit plus) et session_start() s'exécute :
+    // charger lang.php en tête du script appelant.
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $dep = (string)($d['icao_dep'] ?? '');
+    $arr = (string)($d['icao_arr'] ?? '');
+    $immat = (string)($d['immat'] ?? '');
+    $type = trim((string)($d['type_avion'] ?? ''));
+    $ts = isset($d['date']) ? (int)$d['date'] : time();
+    $delai = (int)($d['delai_heures'] ?? 24);
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_resa_pilote_subject', ['compagnie' => $compagnie, 'dep' => $dep, 'arr' => $arr]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_resa_pilote_intro');
+    $expire = $tr('mail_resa_pilote_expiry', ['heures' => $delai]);
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneTrajet($dep, $arr, $tr('mail_lbl_departure'), $tr('mail_lbl_arrival'))
+        . mailLigneColonnes([
+            ['label' => $tr('mail_lbl_pilot'), 'valeur' => $e($callsign)],
+            ['label' => $tr('mail_lbl_aircraft'), 'valeur' => $e($immat), 'sous' => $type],
+            ['label' => $tr('mail_lbl_line'), 'valeur' => str_replace(' ', '&nbsp;', $e($tr('mail_lbl_line_number', ['num' => $d['ligne_id'] ?? ''])))],
+            ['label' => $tr('mail_lbl_reserved_on'), 'valeur' => $e(date('d/m H:i', $ts))],
+        ])
+        . '<tr><td colspan="2" style="padding:0 20px 16px;font-size:13px;color:#555555;">' . $e($expire) . '</td></tr>';
+    $html = mailGabarit($lang, $subject, $tr('mail_resa_pilote_banner'), $lignes, mailPiedPilote($lang));
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_lbl_pilot_text') . " $callsign\n"
+        . $tr('mail_lbl_line_text') . " $dep → $arr (" . $tr('mail_lbl_line_number', ['num' => $d['ligne_id'] ?? '']) . ")\n"
+        . $tr('mail_lbl_aircraft_text') . " $immat" . ($type !== '' ? " ($type)" : '') . "\n"
+        . $tr('mail_lbl_reserved_on_text') . " " . date('d/m/Y H:i', $ts) . "\n\n"
+        . $expire . "\n\n"
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n"
+        . $tr('mail_pilote_settings_hint') . "\n";
 
     return ['subject' => $subject, 'html' => $html, 'text' => $text];
 }

@@ -384,6 +384,8 @@ CREATE TABLE IF NOT EXISTS `PILOTES` (
   `revenus` decimal(10,2) NOT NULL DEFAULT '0.00',
   `derniere_connexion` datetime DEFAULT NULL,
   `actif` tinyint(1) NOT NULL DEFAULT '1',
+  `langue` char(2) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'fr' COMMENT 'langue des mails (fr, en, es)',
+  `mails_actifs` tinyint(1) NOT NULL DEFAULT '1' COMMENT 'mails de reservation et de vol (0 = desabonne)',
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
   UNIQUE KEY `uq_callsign` (`callsign`)

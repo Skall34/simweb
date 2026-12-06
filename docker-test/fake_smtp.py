@@ -8,7 +8,7 @@ Répond selon la partie locale du destinataire, pour imiter les réponses d'OVH 
   rcptko@...  destinataire refusé : 550 5.1.1
 AUTH PLAIN accepté quel que soit le mot de passe (jamais renvoyé dans les réponses),
 sauf pour l'utilisateur « authko » : 535 5.7.8 (mot de passe SMTP changé chez l'hébergeur).
-Second argument facultatif : dossier où écrire chaque message accepté (dernier.eml, écrasé à chaque fois),
+Second argument facultatif : dossier où écrire chaque message accepté (dernier.eml, et rcpt_<partie locale>.eml par destinataire),
 pour vérifier le contenu d'un mail (section 23 : mail de réservation en HTML).
 """
 import base64
@@ -79,8 +79,10 @@ class Session(socketserver.StreamRequestHandler):
                     self.ecrire("451 4.7.1 Trop de messages, reessayez plus tard (test)")
                 else:
                     if DOSSIER:
-                        with open(DOSSIER + "/dernier.eml", "wb") as f:
-                            f.write(b"".join(message))
+                        # dernier.eml : dernier message ; rcpt_<partie locale>.eml : dernier message de ce destinataire
+                        for nom in ("dernier.eml", "rcpt_" + "".join(c for c in rcpt if c.isalnum() or c in "-_.") + ".eml"):
+                            with open(DOSSIER + "/" + nom, "wb") as f:
+                                f.write(b"".join(message))
                     self.ecrire("250 2.0.0 Ok: queued")
             elif cmd == "RSET":
                 self.ecrire("250 2.0.0 Ok")

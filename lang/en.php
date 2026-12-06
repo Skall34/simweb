@@ -2107,5 +2107,34 @@ Total maintenance cost: 1,000.00 €
 2025-07-01 03:00:01 Total value of the active fleet: 12000000
 2025-07-01 03:00:01 Insurance recorded: 10,000.00 € | Monthly insurance — 1% per year on active fleet (24 aircraft, value 12,000,000.00 €)
 2025-07-01 03:00:01 Processing complete.',
+
+    // --- Mails aux pilotes (gabarit HTML, 06/12/2026) ---
+    'mail_pilote_hello' => 'Hello {prenom},',
+    'mail_pilote_hello_anon' => 'Hello,',
+    'mail_pilote_settings_hint' => 'You can turn these emails off in “My Account” on the website.',
+    'mail_pilote_footer_auto' => 'Automatic message from {compagnie}',
+    'mail_lbl_departure' => 'DEPARTURE',
+    'mail_lbl_arrival' => 'ARRIVAL',
+    'mail_lbl_pilot' => 'PILOT',
+    'mail_lbl_aircraft' => 'AIRCRAFT',
+    'mail_lbl_line' => 'ROUTE',
+    'mail_lbl_line_number' => 'No. {num}',
+    'mail_lbl_reserved_on' => 'RESERVED ON',
+    'mail_lbl_pilot_text' => 'Pilot:',
+    'mail_lbl_line_text' => 'Route:',
+    'mail_lbl_aircraft_text' => 'Aircraft:',
+    'mail_lbl_reserved_on_text' => 'Reserved on:',
+    'mail_resa_pilote_subject' => '{compagnie} · Reservation confirmed: {dep} → {arr}',
+    'mail_resa_pilote_banner' => 'BOARDING PASS',
+    'mail_resa_pilote_intro' => 'Your reservation is confirmed. Have a good flight!',
+    'mail_resa_pilote_expiry' => 'If the flight has not started within {heures} hours, the reservation may be released automatically.',
+
+    // --- Mon compte : mails de réservation et de vol ---
+    'account_mails_note' => 'Salary and promotion emails are always sent.',
+    'account_mails_title' => 'Emails',
+    'account_mails_label' => 'Receive reservation and flight emails',
+    'account_mails_save' => 'Save',
+    'account_error_csrf' => 'The form has expired or did not come from this site: nothing was changed. Please try again.',
+    'account_mails_saved' => 'Preference saved.',
 ];
 ?>

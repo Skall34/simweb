@@ -64,6 +64,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Mise à jour de la date de dernière connexion
         $update = $pdo->prepare("UPDATE PILOTES SET derniere_connexion = NOW() WHERE id = :id");
         $update->execute(['id' => $user['id']]);
+        // Langue du pilote (langue de ses mails) : un choix fait avant la connexion est enregistré,
+        // sinon le site reprend la langue enregistrée. Sans la colonne (migration 015) : rien ne change.
+        if (isset($_SESSION['lang']) && langue_autorisee($_SESSION['lang'])) {
+            if (($user['langue'] ?? null) !== null && $user['langue'] !== $_SESSION['lang']) {
+                try {
+                    $pdo->prepare('UPDATE PILOTES SET langue = ? WHERE id = ?')->execute([$_SESSION['lang'], $user['id']]);
+                } catch (\Throwable $e) {
+                    // colonne absente : ignoré
+                }
+            }
+        } elseif (isset($user['langue']) && langue_autorisee($user['langue'])) {
+            $_SESSION['lang'] = $user['langue'];
+        }
         // Associate token with session if provided (ensure session continuity)
         if (!empty($token)) {
             // session id already regenerated above (G-14); store token
