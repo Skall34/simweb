@@ -827,7 +827,7 @@ return [
     'about_join_title' => 'Join the adventure',
     'about_join_text' => 'Dreaming of flying for a serious but relaxed airline? {VA_NAME} is for you. Sign up, put on your virtual uniform, and take off to our many destinations.',
     'about_contact_title' => 'Contact',
-    'about_contact_text' => 'A question, a suggestion, or just want to chat with the team? Don’t hesitate to contact us at <a href="mailto:admin@{VA_NAME}.ovh">admin@{VA_NAME}.ovh</a>.',
+    'about_contact_text' => 'A question, a suggestion, or just want to chat with the team? Join us on our Discord server (<a href="/pages/contact.php">Contact</a> page).',
 
     // Finances page
     'finances_title' => 'Company financial summary',

@@ -1489,6 +1489,27 @@ sq "DELETE FROM RESERVATIONS WHERE ligne_id=99303; DELETE FROM LIGNES_REGULIERES
 sq "UPDATE PILOTES SET prenom='Jean', nom='Test', langue='fr', mails_actifs=1 WHERE id=$PID"
 rm -f "$CJ25" /tmp/_mc25.html; docker rm -f simweb-smtp-resa >/dev/null 2>&1; rm -rf _mail_resa
 
+echo "== 26. Adresses mail exposées sur le site (06/12/2026) =="
+MEL26=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_CONTACT_EMAIL;')
+check_eq "AD0 adresse de contact de test lue" "oui" "$([ -n "$MEL26" ] && echo oui || echo non)"
+# « À propos » est publique : aucune adresse (ni l'adresse de contact, ni admin@ supprimée), renvoi vers la page Contact
+for L in fr en es; do
+  r=$(curl -s "$BASE/pages/about.php?lang=$L")
+  not_in "AD1 À propos ($L) : pas de lien mailto" "mailto:" "$r"
+  not_in "AD1b À propos ($L) : pas d'adresse de contact" "$MEL26" "$r"
+  not_in "AD1c À propos ($L) : pas d'adresse admin@" "admin@" "$r"
+  check_in "AD1d À propos ($L) : lien vers la page Contact" 'href="/pages/contact.php"' "$r"
+done
+# documentation des scripts (pilotes connectés) : exemples de logs sans l'adresse de contact
+CJ26=$(mktemp)
+curl -s -c "$CJ26" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+for D in doc_maintenance doc_paiement_salaires_pilotes doc_promotion_grades_pilotes doc_update_fret doc_importer_vol; do
+  r=$(curl -s -b "$CJ26" "$BASE/pages/doc_scripts/$D.php?lang=fr")
+  check_in "AD2 $D : page affichée jusqu'au pied" "</footer>" "$r"
+  not_in "AD2b $D : pas d'adresse de contact dans l'exemple de log" "$MEL26" "$r"
+done
+rm -f "$CJ26"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -825,7 +825,7 @@ return [
     'about_join_title' => 'Rejoignez l’aventure',
     'about_join_text' => 'Vous rêvez de voler sous les couleurs d’une compagnie sérieuse mais sans prise de tête ? {VA_NAME} est faite pour vous. Inscrivez-vous, enfilez votre uniforme virtuel et envolez-vous vers nos nombreuses destinations.',
     'about_contact_title' => 'Contact',
-    'about_contact_text' => 'Une question, une suggestion, ou simplement envie d’échanger avec l’équipe ? N’hésitez pas à nous contacter à <a href="mailto:{VA_CONTACT_EMAIL}">{VA_CONTACT_EMAIL}</a>.',
+    'about_contact_text' => 'Une question, une suggestion, ou simplement envie d’échanger avec l’équipe ? Retrouvez-nous sur notre serveur Discord (page <a href="/pages/contact.php">Contact</a>).',
 
     // Finances page
     'finances_title' => 'Synthèse financière de la compagnie',
@@ -1473,7 +1473,7 @@ Appareils sortis de maintenance : 1
 Coût total maintenance : 1 000,00 €
  - F-ABCD : 1 000,00 € (usure)
 ------------------------
-2025-07-20 02:00:01 Mail récapitulatif envoyé à {VA_CONTACT_EMAIL}',
+2025-07-20 02:00:01 Mail récapitulatif envoyé à a***@gmail.com',
     'doc_maintenance_cout_title' => 'Coût financier',
     'doc_maintenance_cout_intro' => 'Chaque entrée en maintenance génère un coût financier enregistré dans',
     'doc_maintenance_cout_intro_suite' => 'et impactant la balance commerciale.',
@@ -1548,7 +1548,7 @@ Coût total maintenance : 1 000,00 €
 2025-07-20 01:00:01 [TRACE] Mail de salaire envoyé à jean.dupont@{VA_NAME}.fr
 2025-07-20 01:00:01 [TRACE] Fin traitement pilote : XXX001
 2025-07-20 01:00:01 [TRACE] Dépense globale enregistrée dans finances_depenses : 1181897.42 € pour 9 pilotes
-2025-07-20 01:00:01 [TRACE] Mail récapitulatif des salaires envoyé à {VA_CONTACT_EMAIL}
+2025-07-20 01:00:01 [TRACE] Mail récapitulatif des salaires envoyé à a***@gmail.com
 2025-07-20 01:00:01 [SALAIRE] Fin du script de paiement des salaires',
     
     // doc_promotion_grades_pilotes.php
@@ -1578,7 +1578,7 @@ Coût total maintenance : 1 000,00 €
     'doc_promotion_exemple_log' => '2025-07-20 23:00:01 [PROMOTION] Début du script de promotion automatique
 2025-07-20 23:00:01 Promotion: XXX001 (Jean Dupont) promu au grade Commandant (heures: 412.00)
 2025-07-20 23:00:01 Mail de promotion envoyé à jean.dupont@{VA_NAME}.fr
-2025-07-20 23:00:01 Mail récapitulatif envoyé à {VA_CONTACT_EMAIL}
+2025-07-20 23:00:01 Mail récapitulatif envoyé à a***@gmail.com
 2025-07-20 23:00:01 [PROMOTION] Fin du script de promotion automatique',
     
     // doc_update_fret.php
@@ -1600,7 +1600,7 @@ Coût total maintenance : 1 000,00 €
     'doc_fret_automatisation2_suite' => 'pour diagnostic.',
     'doc_fret_exemple_title' => 'Exemple de log',
     'doc_fret_exemple_log' => '2025-07-18 04:00:01 Traitement hebdomadaire terminé : 87 aéroports mis à jour (attendu : 87) [COHERENT]
-2025-07-18 04:00:01 Mail récapitulatif envoyé à {VA_CONTACT_EMAIL}',
+2025-07-18 04:00:01 Mail récapitulatif envoyé à a***@gmail.com',
     
     // doc_fonctions_importer_vol.php
     'doc_fonctions_title' => 'Script : fonctions_importer_vol.php',
@@ -1655,7 +1655,7 @@ Coût total maintenance : 1 000,00 €
 2025-07-20 14:12:01 Mise à jour finances : immat=F-ABCD, cout_vol=16772
 2025-07-20 14:12:01 Ajout recette dans finances_recettes : cout_vol=16772, vol_id=123
 2025-07-20 14:12:01 Usure avion F-ABCD, note=8
-2025-07-20 14:12:01 Mail récapitulatif envoyé à {VA_CONTACT_EMAIL}',
+2025-07-20 14:12:01 Mail récapitulatif envoyé à a***@gmail.com',
     
     // doc_import_finances.php
     'doc_import_finances_title' => 'Script : import_finances.php',

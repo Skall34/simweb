@@ -827,7 +827,7 @@ return [
     'about_join_title' => 'Únase a la aventura',
     'about_join_text' => '¿Sueña con volar bajo los colores de una compañía seria pero sin complicaciones? {VA_NAME} está hecha para usted. Regístrese, póngase su uniforme virtual y vuele hacia nuestros numerosos destinos.',
     'about_contact_title' => 'Contacto',
-    'about_contact_text' => '¿Una pregunta, una sugerencia, o simplemente ganas de charlar con el equipo? No dude en contactarnos en <a href="mailto:{VA_CONTACT_EMAIL}">{VA_CONTACT_EMAIL}</a>.',
+    'about_contact_text' => '¿Una pregunta, una sugerencia, o simplemente ganas de charlar con el equipo? Únase a nuestro servidor de Discord (página <a href="/pages/contact.php">Contacto</a>).',
 
     // Finances page
     'finances_title' => 'Resumen financiero de la compañía',
