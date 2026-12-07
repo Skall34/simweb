@@ -1035,10 +1035,11 @@ CNET=$(docker inspect simweb-db-test -f '{{range $k,$v := .NetworkSettings.Netwo
 WIMG=$(docker inspect simweb-web-test -f '{{.Config.Image}}')
 docker network connect --alias faux-smtp "$CNET" simweb-smtp-test
 rm -rf _mail_logs; mkdir -p _mail_logs
-sq "DROP TABLE IF EXISTS _mp9_fret; CREATE TABLE _mp9_fret AS SELECT ident, fret FROM AEROPORTS"
-MP9_MAJ=$(sq "SELECT valeur FROM VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'")
-cron_mail(){ sed -e 's/^host = nulle-part$/host = db/' -e 's/^name = aucune$/name = VA_Database/' -e 's/^user = aucun$/user = simweb/' \
-    -e 's/^password = aucun$/password = simwebpw/' -e "s/^admin_email = .*/admin_email = $1/" mailtest.ini > mailtest_cron.ini
+# Base jetable de 20 aéroports (07/12/2026, budget de 30 s) : sur les 29 000 de la base de test, le cron passait 24 s par
+# exécution en UPDATE ; le mail, seul objet du test, est le même. La base de test principale n'est plus touchée.
+sq "DROP DATABASE IF EXISTS _mp9; CREATE DATABASE _mp9; CREATE TABLE _mp9.AEROPORTS AS SELECT * FROM AEROPORTS LIMIT 20; CREATE TABLE _mp9.VARIABLES_CONFIG LIKE VARIABLES_CONFIG"
+cron_mail(){ sed -e 's/^host = nulle-part$/host = db/' -e 's/^name = aucune$/name = _mp9/' -e 's/^user = aucun$/user = root/' \
+    -e 's/^password = aucun$/password = rootpw/' -e "s/^admin_email = .*/admin_email = $1/" mailtest.ini > mailtest_cron.ini
   MSYS_NO_PATHCONV=1 docker run --rm --network "$CNET" -v "$REPO:/var/www/html:ro" -v "$MAIL_UTILS:/var/www/html/includes/mail_utils.php:ro" \
     -v "$PWD/mailtest_cron.ini:/var/www/html/config.ini:ro" -v "$PWD/_mail_logs:/var/www/html/scripts/logs" "$WIMG" php /var/www/html/scripts/update_fret.php 2>&1; }
 o=$(cron_mail ok-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
@@ -1046,8 +1047,8 @@ check_in "MP9 cron update_fret : mail parti du premier coup et journalisé" "Mai
 o=$(cron_mail flaky-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
 check_in "MP9b cron update_fret : mail parti au 2e essai (retour tableau) et journalisé" "Mail recapitulatif envoye a flaky-cron@example.invalid" "$l"
 not_in "MP9c cron update_fret : aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"
-sq "UPDATE AEROPORTS a JOIN _mp9_fret f ON f.ident=a.ident SET a.fret=f.fret; DROP TABLE _mp9_fret"
-[ -n "$MP9_MAJ" ] && sq "UPDATE VARIABLES_CONFIG SET valeur='$MP9_MAJ' WHERE nom='aeroports_last_admin_update'" || sq "DELETE FROM VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'"
+check_eq "MP9d cron update_fret : il a bien tourné sur la base jetable" "1" "$(sq "SELECT COUNT(*) FROM _mp9.VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'")"
+sq "DROP DATABASE _mp9"
 
 echo "== 22. Rotation des logs : logs actifs découpés par mois, sans perte (cron rotate_logs.php) =="
 # Le vrai scripts/rotate_logs.php (ou ROTATE=fichier pour rejouer une autre version) dans php:8.4-cli + extension zip
