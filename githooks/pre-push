@@ -14,9 +14,11 @@ if [ -f simbridge/tests/run_all_tests.sh ]; then
     fi
 fi
 
-# 2. Batterie Docker du site, si le push contient du PHP, du SQL, un .ini ou un fichier de docker-test/
+# 2. Batterie Docker du site : seulement les sections concernees par les fichiers pousses (JF, 07/12/2026).
+#    docker-test/sections_a_jouer.py choisit : RIEN, TOUT (fichier que rien ne teste en particulier, schema, en-tete
+#    de run_tests.sh) ou une liste de sections. Batterie complete : TOUT=1 git push, et avant chaque livraison FTP.
 ZERO=0000000000000000000000000000000000000000
-CHANGED=""
+CHOIX=""
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ "$local_sha" = "$ZERO" ] && continue
     if [ "$remote_sha" = "$ZERO" ]; then
@@ -25,21 +27,30 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         base=$remote_sha
     fi
     if [ -n "$base" ]; then
-        CHANGED="$CHANGED
-$(git diff --name-only "$base" "$local_sha" 2>/dev/null)"
+        c=$(python docker-test/sections_a_jouer.py "$base" "$local_sha" 2>/dev/null) || c=TOUT
+        [ -n "$c" ] || c=TOUT
     else
-        CHANGED="$CHANGED
-docker-test/"
+        c=TOUT
     fi
+    CHOIX="$CHOIX $c"
 done
-if printf '%s\n' "$CHANGED" | grep -qE '\.(php|sql|ini)$|^docker-test/'; then
-    echo "pre-push : fichiers du site modifies, batterie Docker (docker-test/run_tests.sh)..."
+[ "${TOUT:-}" = "1" ] && CHOIX="TOUT"
+CHOIX=$(printf '%s\n' $CHOIX | grep -v '^RIEN$' | sort -un | tr '\n' ' ' | sed 's/ *$//')
+case " $CHOIX " in *" TOUT "*) CHOIX=TOUT ;; esac
+if [ -n "$CHOIX" ]; then
     if ! docker info >/dev/null 2>&1; then
         echo "pre-push : Docker n'est pas lance : demarrer Docker Desktop puis relancer le push."
         exit 1
     fi
-    if bash docker-test/run_tests.sh >/dev/null 2>&1; then
-        echo "pre-push : $(grep -E '^== Résultat' docker-test/run_last.log)"
+    if [ "$CHOIX" = "TOUT" ]; then
+        echo "pre-push : batterie Docker COMPLETE (docker-test/run_tests.sh)..."
+        SECTIONS= bash docker-test/run_tests.sh >/dev/null 2>&1
+    else
+        echo "pre-push : batterie Docker, sections $CHOIX (et 0, 1)..."
+        SECTIONS="$CHOIX" bash docker-test/run_tests.sh >/dev/null 2>&1
+    fi
+    if [ $? -eq 0 ]; then
+        echo "pre-push : $(grep -E '^== R.sultat' docker-test/run_last.log)"
     else
         echo "pre-push : BATTERIE DOCKER EN ECHEC, push annule. Detail : docker-test/rapport_tests.html"
         grep -E '^  KO ' docker-test/run_last.log | head -20
