@@ -4,5 +4,9 @@ run_last.log
 rapport_tests.html
 _mail_resa/
 _mail_logs/
+_mail_vols/
+_vol28.*
+_mk28
 *.eml
 _run_sections.sh
+_fin28

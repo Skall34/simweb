@@ -208,6 +208,8 @@ Vous pouvez modifier :
 
 **⚠️ Utilisation :** Si vous avez volé sans SimAddon (panne, oubli, etc.)
 
+Vous ne pouvez saisir que vos propres vols (votre indicatif est présélectionné) ; un administrateur peut saisir le vol de n'importe quel pilote. Comme avec SimAddon, vous recevez ensuite un mail « vol enregistré » ou « vol refusé » (sauf si vous avez décoché la case de « Mon Compte »).
+
 **Formulaire :**
 
 | Champ | Exemple | Obligatoire |

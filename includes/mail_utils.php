@@ -422,3 +422,284 @@ function mailReservationPiloteContenu(array $d, $lang) {
 
     return ['subject' => $subject, 'html' => $html, 'text' => $text];
 }
+
+/*
+-------------------------------------------------------------
+ Lot 3 des mails (07/12/2026) : mails d'un vol (enregistré ou rejeté), envoyés APRÈS la réponse
+ à SimAddon ou au navigateur. SimAddon abandonne à 100 s : un mail qui réessaie ne doit jamais
+ retarder la réponse (avant le lot 3, le mail de rejet partait avant le 422, sans délai réglé).
+-------------------------------------------------------------
+*/
+
+/**
+ * Termine la réponse HTTP (SimAddon ou navigateur), puis laisse le script continuer (mails avec réessais).
+ * PHP-FPM (OVH) : fastcgi_finish_request(). Apache mod_php (Docker local) : tout le contenu tamponné est
+ * renvoyé avec Content-Length et Connection: close, ce qui suffit au client pour lire la réponse en entier.
+ * Le script appelant doit avoir lancé ob_start() avant toute sortie (sinon la longueur ne peut pas être donnée).
+ */
+function terminerReponse() {
+    ignore_user_abort(true); // un client qui ferme la connexion n'interrompt pas les mails
+    @set_time_limit(180);    // rejet : mail admin puis mail pilote, 30 s d'attente chacun au plus, plus le verrou d'envoi
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close(); // ne pas bloquer les autres pages du pilote pendant les mails
+    }
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        return;
+    }
+    if (headers_sent()) {
+        flush();
+        return;
+    }
+    $contenu = '';
+    while (ob_get_level() > 0) {
+        $contenu = ob_get_clean() . $contenu;
+    }
+    header('Content-Length: ' . strlen($contenu));
+    header('Connection: close');
+    echo $contenu;
+    flush();
+}
+
+/** Nombre au format de la langue : 12 450,5 (fr, es) ou 12,450.5 (en). Espace insécable comme séparateur des milliers. */
+function mailNombre($n, $decimales, $lang) {
+    if ($lang === 'en') {
+        return number_format((float)$n, $decimales, '.', ',');
+    }
+    return number_format((float)$n, $decimales, ',', "\u{00A0}");
+}
+
+/** Montant avec le symbole de la devise du site (VA_CURRENCY_SYMBOL, avant ou après selon VA_CURRENCY_POSITION). */
+function mailMontant($n, $lang) {
+    $symbole = defined('VA_CURRENCY_SYMBOL') ? VA_CURRENCY_SYMBOL : '€';
+    $valeur = mailNombre($n, 0, $lang);
+    return (defined('VA_CURRENCY_POSITION') && VA_CURRENCY_POSITION === 'before')
+        ? $symbole . $valeur : $valeur . "\u{00A0}" . $symbole;
+}
+
+/** Durée en heures (décimales) : « 37 h 25 » (clé mail_fmt_duration de la langue). */
+function mailDuree($heures, $lang) {
+    $minutes = (int)round(max(0, (float)$heures) * 60);
+    return t_mail('mail_fmt_duration', ['h' => intdiv($minutes, 60), 'm' => sprintf('%02d', $minutes % 60)], $lang);
+}
+
+/** Durée d'un vol HH:MM:SS (CARNET_DE_VOL_GENERAL.temps_vol) en heures décimales. */
+function mailHeuresDepuisTemps($temps) {
+    if (!preg_match('/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/', trim((string)$temps), $m)) {
+        return 0;
+    }
+    return (int)$m[1] + (int)$m[2] / 60 + (int)($m[3] ?? 0) / 3600;
+}
+
+/** Encadré du motif d'un rejet (motifs séparés par « | » : un par ligne). $libelle : texte brut. */
+function mailLigneMotif($libelle, $motif) {
+    $e = 'mailEchapper';
+    $lignes = array_filter(array_map('trim', explode('|', (string)$motif)), 'strlen');
+    return '<tr><td colspan="2" style="padding:0 20px 16px;">'
+        . '<div style="background:#fdecea;border-left:4px solid #c0392b;padding:10px 12px;font-size:13px;color:#222222;line-height:1.5;">'
+        . '<b>' . $e($libelle) . '</b><br>' . implode('<br>', array_map($e, $lignes))
+        . '</div></td></tr>';
+}
+
+/**
+ * Barre de progression vers le grade suivant (présentation B choisie par JF le 06/12/2026).
+ * $p : résultat de progressionGrade() (includes/fonctions_importer_vol.php). Retour : ['html' => lignes, 'text' => texte].
+ */
+function mailProgressionGrade(array $p, $lang) {
+    $e = 'mailEchapper';
+    $gris = 'color:#888888;font-size:12px;';
+    $petit = 'color:#555555;font-size:12px;';
+    if (!empty($p['max'])) {
+        $t = t_mail('mail_grade_max', ['grade' => $p['actuel'] ?? ''], $lang);
+        return ['html' => '<tr><td colspan="2" style="padding:0 20px 16px;font-size:13px;color:#2e7d32;">' . $e($t) . '</td></tr>', 'text' => $t];
+    }
+    $heures = mailDuree($p['heures'], $lang);
+    $seuil = t_mail('mail_fmt_hours', ['h' => mailNombre($p['seuil'], 0, $lang)], $lang);
+    $reste = mailDuree(max(0, $p['seuil'] - $p['heures']), $lang);
+    $pct = $p['seuil'] > 0 ? (int)floor(100 * $p['heures'] / $p['seuil']) : 100;
+    $pct = max(1, min(100, $pct));
+    $barre = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e6edf5;border-radius:5px;"><tr>'
+        . '<td width="' . $pct . '%" style="background:#478ED4;height:10px;border-radius:5px;font-size:0;line-height:0;">&nbsp;</td>'
+        . ($pct < 100 ? '<td style="font-size:0;line-height:0;">&nbsp;</td>' : '')
+        . '</tr></table>';
+    $bas = !empty($p['du'])
+        ? '<td colspan="2" style="' . $petit . 'color:#2e7d32;">' . $e(t_mail('mail_grade_due', ['grade' => $p['suivant']], $lang)) . '</td>'
+        : '<td style="' . $petit . '">' . $e(t_mail('mail_grade_progress', ['heures' => $heures, 'seuil' => $seuil], $lang)) . '</td>'
+          . '<td align="right" style="' . $petit . '">' . $e(t_mail('mail_grade_remaining', ['reste' => $reste], $lang)) . '</td>';
+    $html = '<tr><td colspan="2" style="padding:0 20px 16px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        . '<td style="' . $gris . '">' . $e($p['actuel'] ?? '') . '</td><td align="right" style="' . $gris . '">' . $e($p['suivant']) . '</td>'
+        . '</tr></table>'
+        . $barre
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' . $bas . '</tr></table>'
+        . '</td></tr>';
+    $text = !empty($p['du'])
+        ? t_mail('mail_grade_due', ['grade' => $p['suivant']], $lang)
+        : t_mail('mail_grade_next_text', ['grade' => $p['suivant'], 'heures' => $heures, 'seuil' => $seuil, 'reste' => $reste], $lang);
+    return ['html' => $html, 'text' => $text];
+}
+
+/** Symbole central du trajet avec un tampon (VOL ENREGISTRÉ, VOL REFUSÉ) en dessous. */
+function mailTampon($texte, $couleur) {
+    return '✈<br><span style="font-size:10px;letter-spacing:1px;font-weight:bold;color:' . $couleur . ';">' . mailEchapper($texte) . '</span>';
+}
+
+/**
+ * Mail « Vol enregistré » envoyé au pilote, dans sa langue (présentation B : carnet de vol + barre vers le grade suivant).
+ * Champs de $d : callsign, prenom, icao_dep, icao_arr, immat, type_avion, temps_vol (HH:MM:SS), payload (kg), note, recette,
+ * progression (progressionGrade() ou null : pas de barre).
+ */
+function mailVolEnregistreContenu(array $d, $lang) {
+    require_once __DIR__ . '/../lang.php'; // voir mailReservationPiloteContenu()
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $dep = (string)($d['icao_dep'] ?? '');
+    $arr = (string)($d['icao_arr'] ?? '');
+    $immat = (string)($d['immat'] ?? '');
+    $type = trim((string)($d['type_avion'] ?? ''));
+    $duree = mailDuree(mailHeuresDepuisTemps($d['temps_vol'] ?? ''), $lang);
+    $charge = mailNombre($d['payload'] ?? 0, 0, $lang) . "\u{00A0}kg";
+    $note = (int)($d['note'] ?? 0) . '/10';
+    $recetteN = (float)($d['recette'] ?? 0);
+    $recette = mailMontant($recetteN, $lang);
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_vol_ok_subject', ['compagnie' => $compagnie, 'dep' => $dep, 'arr' => $arr]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_vol_ok_intro');
+    $prog = !empty($d['progression']) ? mailProgressionGrade($d['progression'], $lang) : null;
+    $valRecette = $recetteN < 0 ? '<span style="color:#c0392b;">' . $e($recette) . '</span>' : $e($recette);
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneTrajet($dep, $arr, $tr('mail_lbl_departure'), $tr('mail_lbl_arrival'), mailTampon($tr('mail_vol_ok_stamp'), '#2e7d32'))
+        . mailLigneColonnes([
+            ['label' => $tr('mail_lbl_aircraft'), 'valeur' => $e($immat), 'sous' => $type],
+            ['label' => $tr('mail_lbl_duration'), 'valeur' => $e($duree)],
+            ['label' => $tr('mail_lbl_payload'), 'valeur' => $e($charge)],
+            ['label' => $tr('mail_lbl_rating'), 'valeur' => $e($note)],
+            ['label' => $tr('mail_lbl_revenue'), 'valeur' => $valRecette],
+        ])
+        . ($prog ? $prog['html'] : '');
+    $html = mailGabarit($lang, $subject, $tr('mail_vol_ok_banner', ['callsign' => $callsign]), $lignes, mailPiedPilote($lang));
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_lbl_pilot_text') . " $callsign\n"
+        . $tr('mail_lbl_route_text') . " $dep → $arr\n"
+        . $tr('mail_lbl_aircraft_text') . " $immat" . ($type !== '' ? " ($type)" : '') . "\n"
+        . $tr('mail_lbl_duration_text') . " $duree\n"
+        . $tr('mail_lbl_payload_text') . " $charge\n"
+        . $tr('mail_lbl_rating_text') . " $note\n"
+        . $tr('mail_lbl_revenue_text') . " $recette\n"
+        . ($prog ? "\n" . $prog['text'] . "\n" : '')
+        . "\n" . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n"
+        . $tr('mail_pilote_settings_hint') . "\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Mail « Vol refusé » envoyé au pilote, dans sa langue, avec la raison telle que le site l'a écrite
+ * (en français, comme dans la réponse à SimAddon : décision de JF du 07/12/2026).
+ * Champs de $d : callsign, prenom, icao_dep, icao_arr, immat, motif.
+ */
+function mailVolRejetePiloteContenu(array $d, $lang) {
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $dep = (string)($d['icao_dep'] ?? '');
+    $arr = (string)($d['icao_arr'] ?? '');
+    $immat = (string)($d['immat'] ?? '');
+    $motif = (string)($d['motif'] ?? '');
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_vol_ko_subject', ['compagnie' => $compagnie, 'dep' => $dep, 'arr' => $arr]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_vol_ko_intro');
+    $aide = $tr('mail_vol_ko_help');
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneTrajet($dep, $arr, $tr('mail_lbl_departure'), $tr('mail_lbl_arrival'), mailTampon($tr('mail_vol_ko_stamp'), '#c0392b'))
+        . mailLigneColonnes([
+            ['label' => $tr('mail_lbl_pilot'), 'valeur' => $e($callsign)],
+            ['label' => $tr('mail_lbl_aircraft'), 'valeur' => $e($immat)],
+        ])
+        . mailLigneMotif($tr('mail_vol_ko_reason'), $motif)
+        . '<tr><td colspan="2" style="padding:0 20px 16px;font-size:13px;color:#555555;">' . $e($aide) . '</td></tr>';
+    $html = mailGabarit($lang, $subject, $tr('mail_vol_ko_banner', ['callsign' => $callsign]), $lignes, mailPiedPilote($lang));
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_lbl_pilot_text') . " $callsign\n"
+        . $tr('mail_lbl_route_text') . " $dep → $arr\n"
+        . $tr('mail_lbl_aircraft_text') . " $immat\n\n"
+        . $tr('mail_vol_ko_reason_text') . "\n- " . implode("\n- ", array_filter(array_map('trim', explode('|', $motif)), 'strlen')) . "\n\n"
+        . $aide . "\n\n"
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n"
+        . $tr('mail_pilote_settings_hint') . "\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Mail « Vol rejeté » envoyé à l'administrateur (français, comme le mail de réservation), en HTML + texte.
+ * Remplace le mail en texte envoyé par PHPMailer direct dans rejeterVolDirect() avant le lot 3.
+ * Champs de $d : callsign, immat, icao_dep, icao_arr, mission, note, fuel_dep, fuel_arr, payload,
+ * heure_dep, heure_arr, commentaire, motif, source (SimAddon, saisie manuelle), saisi_par (indicatif de la session, saisie manuelle).
+ */
+function mailVolRejeteAdminContenu(array $d) {
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $callsign = (string)($d['callsign'] ?? '');
+    $dep = (string)($d['icao_dep'] ?? '');
+    $arr = (string)($d['icao_arr'] ?? '');
+    $immat = (string)($d['immat'] ?? '');
+    $mission = (string)($d['mission'] ?? '');
+    $note = (int)($d['note'] ?? 0) . '/10';
+    $fuel = mailNombre($d['fuel_dep'] ?? 0, 0, 'fr') . ' → ' . mailNombre($d['fuel_arr'] ?? 0, 0, 'fr');
+    $charge = mailNombre($d['payload'] ?? 0, 0, 'fr') . "\u{00A0}kg";
+    $heures = trim((string)($d['heure_dep'] ?? '')) . ' → ' . trim((string)($d['heure_arr'] ?? ''));
+    $commentaire = trim((string)($d['commentaire'] ?? ''));
+    $motif = (string)($d['motif'] ?? '');
+    $source = (string)($d['source'] ?? '');
+    $saisiPar = trim((string)($d['saisi_par'] ?? ''));
+
+    $subject = preg_replace('/[\r\n]+/', ' ', "[SimWeb] Vol rejeté : $callsign $dep → $arr");
+    $lignes = mailLigneTrajet($dep, $arr, 'DÉPART', 'ARRIVÉE', mailTampon('VOL REJETÉ', '#c0392b'))
+        . mailLigneColonnes([
+            ['label' => 'PILOTE', 'valeur' => $e($callsign), 'sous' => $saisiPar !== '' && $saisiPar !== $callsign ? "saisi par $saisiPar" : ''],
+            ['label' => 'APPAREIL', 'valeur' => $e($immat)],
+            ['label' => 'MISSION', 'valeur' => $e($mission)],
+            ['label' => 'NOTE', 'valeur' => $e($note)],
+        ])
+        . mailLigneColonnes([
+            ['label' => 'CARBURANT', 'valeur' => $e($fuel)],
+            ['label' => 'CHARGE', 'valeur' => $e($charge)],
+            ['label' => 'HEURES', 'valeur' => $e($heures)],
+        ])
+        . mailLigneMotif('Motif du rejet', $motif)
+        . ($commentaire !== '' ? mailLigneTexte('<span style="color:#888888;font-size:12px;">COMMENTAIRE</span><br>' . nl2br($e($commentaire))) . '<tr><td colspan="2" style="height:12px;"></td></tr>' : '');
+    $pied = 'Message automatique du site ' . $e($compagnie) . ($source !== '' ? ' · ' . $e($source) : '');
+    $html = mailGabarit('fr', $subject, 'CARNET DE VOL · VOL REJETÉ', $lignes, $pied);
+
+    $text = "Un vol a été rejeté :\n"
+        . "Callsign : $callsign" . ($saisiPar !== '' && $saisiPar !== $callsign ? " (saisi par $saisiPar)" : '') . "\n"
+        . "Immatriculation : $immat\n"
+        . "Départ : $dep\n"
+        . "Arrivée : $arr\n"
+        . "Mission : $mission\n"
+        . "Note : $note\n"
+        . "Carburant : $fuel\n"
+        . "Charge : $charge\n"
+        . "Heures : $heures\n"
+        . ($commentaire !== '' ? "Commentaire : $commentaire\n" : '')
+        . "Motif du rejet : $motif\n"
+        . ($source !== '' ? "Source : $source\n" : '')
+        . "\nCeci est un message automatique du site $compagnie.\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}

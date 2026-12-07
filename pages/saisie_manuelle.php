@@ -1,4 +1,6 @@
 <?php
+// Page tamponnée : elle est rendue au navigateur avant les mails du vol (terminerReponse(), lot 3 du 07/12/2026)
+ob_start();
 require_once __DIR__ . '/../includes/require_login.php';
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/log_func.php';
@@ -21,6 +23,18 @@ $dateAncienne = false;
 // Récupérer les callsigns et missions pour les listes déroulantes
 $stmt = $pdo->query("SELECT callsign FROM PILOTES WHERE actif=1 ORDER BY callsign");
 $callsigns = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+// Un pilote ne saisit que ses propres vols ; un admin, ceux de tous les pilotes (JF, 07/12/2026 : sinon un pilote
+// pouvait enregistrer un vol au nom d'un autre et faire partir des mails « vol rejeté » vers sa boîte)
+$monCallsign = (string)($_SESSION['user']['callsign'] ?? ($_SESSION['callsign'] ?? ''));
+$stmt = $pdo->prepare("SELECT admin FROM PILOTES WHERE callsign = :callsign");
+$stmt->execute(['callsign' => $monCallsign]);
+$estAdmin = (bool)$stmt->fetchColumn();
+if (!$estAdmin) {
+    $callsigns = array_values(array_filter($callsigns, function ($c) use ($monCallsign) { return $c === $monCallsign; }));
+}
+// Mails du vol, envoyés après l'affichage de la page (voir la fin du fichier)
+$mailVol = null;
 
 $stmt = $pdo->query("SELECT libelle, est_controle, types_autorises FROM MISSIONS WHERE active = 1 ORDER BY libelle");
 $missionslist = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -62,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Contrôles
         if (!$form['callsign']) $erreurs[] = "Sélectionnez un callsign.";
+        elseif (!$estAdmin && $form['callsign'] !== $monCallsign) $erreurs[] = t('saisie_manuelle_callsign_own');
         if (!$form['immatriculation']) $erreurs[] = "Sélectionnez une immatriculation.";
         if (!$form['departure_icao'] || strlen($form['departure_icao']) !== 4) $erreurs[] = "Code ICAO départ invalide.";
         if (!$form['arrival_icao'] || strlen($form['arrival_icao']) !== 4) $erreurs[] = "Code ICAO arrivée invalide.";
@@ -128,6 +143,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $mission = $form['mission'];
                 $horodateur = $departure_time ?: date('Y-m-d H:i:s');
                 $tracegps = '';
+                $mailVolBase = [
+                    'callsign' => $callsign, 'immat' => $immat, 'icao_dep' => $departure_icao, 'icao_arr' => $arrival_icao,
+                    'mission' => $mission, 'note' => $note, 'payload' => $payload, 'fuel_dep' => $departure_fuel, 'fuel_arr' => $arrival_fuel,
+                    'heure_dep' => $departure_time, 'heure_arr' => $arrival_time, 'commentaire' => $commentaire,
+                    'source' => 'saisie manuelle', 'saisi_par' => $monCallsign,
+                ];
 
                 // 1) Contrôles supplémentaires (doublon, pilote/avion, carburant non nul)
                 $erreurs_proc = [];
@@ -162,7 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 // doublon
-                if (function_exists('detecterDoublonVol') && detecterDoublonVol($pdo, $callsign, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $payload, $note, $mission, $logFile, $departure_time)) {
+                $estDoublon = false;
+                if (function_exists('detecterDoublonVol') && $estDoublon = detecterDoublonVol($pdo, $callsign, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $payload, $note, $mission, $logFile, $departure_time)) {
                     $erreurs_proc[] = "Vol doublon détecté pour le pilote '$callsign'.";
                 }
 
@@ -172,6 +194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (function_exists('rejeterVolDirect')) {
                         rejeterVolDirect($pdo, $callsign, $immat, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $departure_time, $arrival_time, $payload, $commentaire, $note, $mission, implode(' | ', $erreurs_proc), $horodateur, $logFile);
                     }
+                    $mailVol = $mailVolBase + ['statut' => 'rejete', 'motif' => implode(' | ', $erreurs_proc), 'doublon' => (bool)$estDoublon];
                     $erreurs = array_merge($erreurs, $erreurs_proc);
                 } else {
                    
@@ -217,28 +240,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     if (function_exists('deduireUsure')) deduireUsure($immat, $note, $logFile);
 
-                    // Mail recapitulatif (si active)
-                    if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
-                        $subject = "[SimWeb] Rapport import vol manuel - " . date('d/m/Y H:i');
-                        $body = "Import manuel d'un vol termine.\n\n";
+                    // Mails (pilote, récapitulatif admin si activé) : envoyés après l'affichage de la page
+                    $mailVol = $mailVolBase + ['statut' => 'enregistre', 'temps_vol' => $temps_vol, 'recette' => $cout_vol];
+                    if ($mailSummaryEnabled) {
                         // Nettoyer les caracteres speciaux pour eviter problemes SMTP
                         $callsign_clean = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $callsign);
                         $immat_clean = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $immat);
+                        $body = "Import manuel d'un vol termine.\n\n";
                         $body .= "Pilote : $callsign_clean\n";
+                        if ($monCallsign !== $callsign) $body .= "Saisi par : $monCallsign\n";
                         $body .= "Trajet : $departure_icao -> $arrival_icao\n";
                         $body .= "Immatriculation : $immat_clean\n";
                         $payload_fmt = number_format(floatval($payload), 2, ',', '');
                         $body .= "Payload : {$payload_fmt} Kg\n";
                         $cout_vol_fmt = number_format(floatval($cout_vol), 2, ',', '');
                         $body .= "Recettes du vol : {$cout_vol_fmt} €\n";
-                        $to = VA_ADMIN_EMAIL;
-                        $mailResult = sendSummaryMail($subject, $body, $to, 1, ['smtpTimeout' => 10, 'enableLock' => false]);
-                        if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
-                            logMsg("[saisie_manuelle] Mail recapitulatif envoye a $to", $logFile);
-                        } else {
-                            $errMsg = is_array($mailResult) ? (isset($mailResult['error']) ? $mailResult['error'] : json_encode($mailResult, JSON_UNESCAPED_UNICODE)) : (string)$mailResult;
-                            logMsg("[saisie_manuelle] Erreur lors de l'envoi du mail recapitulatif : $errMsg", $logFile);
-                        }
+                        $mailVol['recap_admin'] = ['subject' => "[SimWeb] Rapport import vol manuel - " . date('d/m/Y H:i'), 'body' => $body];
                     }
 
                     $success = true;
@@ -251,6 +268,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+}
+// Pilote non admin : son indicatif est le seul proposé, présélectionné
+if (!$estAdmin && $form['callsign'] === '') {
+    $form['callsign'] = $monCallsign;
 }
 // Formulaire vierge (première visite, réinitialisation, vol enregistré) : dates pré-remplies avec maintenant
 if ($form['departure_datetime'] === '' && $form['arrival_datetime'] === '') {
@@ -397,3 +418,8 @@ include __DIR__ . '/../includes/menu_logged.php';
 })();
 </script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>
+<?php
+// Mails du vol (pilote ; admin : rejet ou récapitulatif) : la page est déjà affichée, les réessais ne la retardent plus
+if ($mailVol !== null) {
+    envoyerMailsVolApresReponse($pdo, $mailVol, $logFile, 'saisie_manuelle');
+}

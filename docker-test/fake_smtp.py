@@ -10,13 +10,17 @@ AUTH PLAIN accepté quel que soit le mot de passe (jamais renvoyé dans les rép
 sauf pour l'utilisateur « authko » : 535 5.7.8 (mot de passe SMTP changé chez l'hébergeur).
 Second argument facultatif : dossier où écrire chaque message accepté (dernier.eml, et rcpt_<partie locale>.eml par destinataire),
 pour vérifier le contenu d'un mail (section 23 : mail de réservation en HTML).
+Troisième argument facultatif « muet » : connexion acceptée mais aucune réponse, jamais (serveur SMTP bloqué ;
+section 28 : la réponse à SimAddon ou au navigateur ne doit pas attendre les mails). Dossier « - » : aucun.
 """
 import base64
 import socketserver
 import sys
+import time
 
 ESSAIS = {}
-DOSSIER = sys.argv[2] if len(sys.argv) > 2 else None
+DOSSIER = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else None
+MUET = len(sys.argv) > 3 and sys.argv[3] == "muet"
 
 
 class Session(socketserver.StreamRequestHandler):
@@ -34,6 +38,9 @@ class Session(socketserver.StreamRequestHandler):
             self.ecrire("235 2.7.0 Authentication successful")
 
     def handle(self):
+        if MUET:
+            time.sleep(600)
+            return
         self.ecrire("220 faux-smtp.test ESMTP")
         rcpt = ""
         attente_auth = False

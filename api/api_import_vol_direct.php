@@ -17,6 +17,9 @@
  5. Met à jour le fret, la flotte, les finances, le carnet de vol, et l'usure.
  6. Logue chaque étape et erreur dans le fichier log.
  7. Retourne une réponse JSON indiquant le succès ou l'erreur.
+ 8. Après la réponse seulement (lot 3, 07/12/2026) : mail au pilote (vol enregistré ou rejeté, dans sa langue, sauf case
+    décochée dans « Mon Compte » ou rejet pour doublon) et mail à l'admin si le vol est rejeté. Voir envoyerMailsVolApresReponse().
+    Corps et codes HTTP de la réponse inchangés (SimAddon 6.1.1 à 6.1.3).
 
  Utilisation :
  - À appeler via une requête HTTP POST depuis un client ACARS ou une interface web.
@@ -26,6 +29,9 @@
  - Automatisé avec GitHub Copilot
 -------------------------------------------------------------
 */
+
+// Tout est tamponné : la réponse peut être terminée (Content-Length) avant les mails, voir terminerReponse()
+ob_start();
 
 // Connexion BDD
 require_once __DIR__ . '/../includes/db_connect.php';
@@ -105,6 +111,14 @@ $horodateur = date("Y-m-d H:i:s");
 $tracegps = isset($data['tracegps']) ? trim($data['tracegps']) : '';
 
 logMsg("[api_import_vol_direct] ✅ Début traitement vol (callsign: $callsign)", $logFile);
+// Données communes des mails du vol (envoyés après la réponse)
+$mailVol = [
+    'callsign' => $callsign, 'immat' => $immat, 'icao_dep' => $departure_icao, 'icao_arr' => $arrival_icao,
+    'mission' => $mission, 'note' => $note, 'payload' => $payload, 'fuel_dep' => $departure_fuel, 'fuel_arr' => $arrival_fuel,
+    'heure_dep' => $departure_time, 'heure_arr' => $arrival_time, 'commentaire' => $commentaire, 'source' => 'SimAddon',
+];
+$mailVolEnregistre = null;
+$estDoublon = false;
 // Harmonisation avec importer_vol.php :
 try {
     $erreurs = $heuresInvalides;
@@ -152,7 +166,8 @@ try {
     }
 
     // 5. Vérification des doublons
-    if (detecterDoublonVol($pdo, $callsign, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $payload, $note, $mission, $logFile)) {
+    $estDoublon = detecterDoublonVol($pdo, $callsign, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $payload, $note, $mission, $logFile);
+    if ($estDoublon) {
         $erreurs[] = "Vol doublon détecté pour le pilote '$callsign' (depart=$departure_icao, dest=$arrival_icao, payload=$payload, fuelDep=$departure_fuel, fuelArr=$arrival_fuel, note=$note, mission=$mission)";        
     }
 
@@ -165,6 +180,10 @@ try {
         // S-01 / M-10 : code HTTP d'erreur, pour que SimAddon (6.1.1 compris) affiche le refus
         http_response_code(422);
         echo json_encode(['status' => 'error', 'message' => implode(' | ', $erreurs)]);
+        // Mails (admin, et pilote sauf doublon) après la réponse : SimAddon reçoit le refus tout de suite
+        envoyerMailsVolApresReponse($pdo, $mailVol + [
+            'statut' => 'rejete', 'motif' => implode(' | ', $erreurs), 'doublon' => (bool)$estDoublon,
+        ], $logFile, 'api_import_vol_direct');
         return;
     }
 
@@ -297,31 +316,17 @@ try {
         }
         
         $body .= "\r\n\r\nCeci est un message automatique.\r\n";
-        $to = VA_ADMIN_EMAIL;
-        $mailResult = sendSummaryMail($subject, $body, $to);
-        if (is_array($mailResult)) {
-            // Nouveau format avec retry log
-            if ($mailResult['success']) {
-                logMsg("[api_import_vol_direct] Mail recapitulatif envoye a $to apres {$mailResult['attempts']} tentative(s)", $logFile);
-            } else {
-                logMsg("[api_import_vol_direct] ERREUR envoi mail apres {$mailResult['attempts']} tentatives: {$mailResult['error']}", $logFile);
-            }
-            // Enregistrer tous les logs de retry
-            foreach ($mailResult['log'] as $logLine) {
-                logMsg("[api_import_vol_direct] RETRY: $logLine", $logFile);
-            }
-        } elseif ($mailResult === true) {
-            // Ancien format (true = succes premier coup)
-            logMsg("[api_import_vol_direct] Mail recapitulatif envoye a $to", $logFile);
-        } else {
-            // Ancien format (string = erreur)
-            logMsg("[api_import_vol_direct] Avertissement envoi mail : $mailResult", $logFile);
-        }
+        // Lot 3 : envoyé après la réponse, avec les mails du vol (envoyerMailsVol, recap_admin)
+        $recapAdminApi = ['subject' => $subject, 'body' => $body];
     }
 
     logMsg("[api_import_vol_direct] ✅ Vol traité avec succès (callsign: $callsign)", $logFile);
     $compagnyName = t('company_name');
     echo json_encode(['status' => 'success', 'message' => "Thank you for flying with $compagnyName!"]);
+    $mailVolEnregistre = $mailVol + ['statut' => 'enregistre', 'temps_vol' => $temps_vol, 'recette' => $cout_vol];
+    if (isset($recapAdminApi)) {
+        $mailVolEnregistre['recap_admin'] = $recapAdminApi;
+    }
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
@@ -329,4 +334,10 @@ try {
     logMsg("[api_import_vol_direct] ❌ Erreur : " . $e->getMessage(), $logFile);
     http_response_code(500); // Erreur serveur
     echo json_encode(['status' => 'error', 'message' => '❌ Erreur serveur : vol non enregistré, réessayez plus tard.']);
+}
+
+// 16. Mail au pilote « vol enregistré » : après la réponse, hors du try ci-dessus (une erreur de mail ne doit pas
+// être journalisée comme « vol non enregistré »)
+if ($mailVolEnregistre !== null) {
+    envoyerMailsVolApresReponse($pdo, $mailVolEnregistre, $logFile, 'api_import_vol_direct');
 }

@@ -1468,7 +1468,8 @@ for l in fr en es; do
 done
 sq "UPDATE PILOTES SET langue='fr' WHERE id=$PID"
 # code livré avant la migration (colonnes absentes) : réservation et mail admin intacts, mail pilote seulement tracé
-sq "ALTER TABLE PILOTES DROP COLUMN mails_actifs, DROP COLUMN langue"
+# (ALGORITHM=COPY : voir la section 28, « Row size too large » après plusieurs batteries)
+sq "ALTER TABLE PILOTES DROP COLUMN mails_actifs, DROP COLUMN langue, ALGORITHM=COPY"
 check_eq "PL14 sans la migration : réservation acceptée" "302" "$(resa25)"
 check_eq "PL14b sans la migration : mail admin parti" "oui" "$([ -s _mail_resa/dernier.eml ] && echo oui || echo non)"
 check_in "PL14c sans la migration : erreur du mail pilote tracée" "EXCEPTION: Erreur mail pilote" "$(tail -n 30 ../scripts/logs/reservations.log)"
@@ -1509,6 +1510,109 @@ for D in doc_maintenance doc_paiement_salaires_pilotes doc_promotion_grades_pilo
   not_in "AD2b $D : pas d'adresse de contact dans l'exemple de log" "$MEL26" "$r"
 done
 rm -f "$CJ26"
+
+echo "== 28. Mails d'un vol au pilote (enregistré, rejeté), envoyés après la réponse (lot 3, 07/12/2026) =="
+# Décisions de JF du 06-07/12 : mail au pilote à chaque vol, vol rejeté avec la raison, pas de mail au pilote pour un doublon,
+# mail admin « vol rejeté » en HTML, mails APRÈS la réponse, saisie manuelle limitée à son indicatif sauf admin.
+# Section courte (JF, 07/12 : « beaucoup trop long ») : budget 30 s, jamais d'attente des réessais d'un SMTP bloqué.
+NB28=$(printf '\302\240')  # espace insécable (UTF-8)
+VA28=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_NAME;')
+smtp28(){ docker rm -f simweb-smtp-vols >/dev/null 2>&1; rm -rf _mail_vols; mkdir -p _mail_vols; chmod 777 _mail_vols 2>/dev/null
+  MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-vols --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_vols:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 "$@" >/dev/null
+  for i in $(seq 1 30); do docker exec simweb-smtp-vols python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done; }
+# relance de la section moins de 40 s après la précédente : les réessais de son SMTP bloqué (30 s au plus) arriveraient ici
+[ -f _fin28 ] && { d=$(( $(date +%s) - $(cat _fin28) )); [ "$d" -ge 0 ] && [ "$d" -lt 40 ] && sleep $((40 - d)); }
+smtp28 /out
+L28=../scripts/logs/importer_vol_direct.log; LM28=../scripts/logs/importer_vol_manual.log
+# attendre_log <fichier> <texte> : trace écrite depuis la dernière requête (marque dans un fichier : $(...) est un sous-shell), 10 s au plus
+marque(){ wc -l < "$1" > _mk28 2>/dev/null || echo 0 > _mk28; }
+attendre_log(){ local mk; mk=$(cat _mk28 2>/dev/null || echo 0); for i in $(seq 1 20); do tail -n +$((mk+1)) "$1" 2>/dev/null | grep -qF -- "$2" && return 0; sleep 0.5; done; return 1; }
+ml(){ [ -s "_mail_vols/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_vols/rcpt_$1.eml" "$2" 2>&1 | tr -d '\r'; }
+rapide(){ awk -v t="$1" 'BEGIN{ exit !(t+0 < 5) }' && echo oui || echo "non ($1 s)"; }
+# Pilote non admin TEST28 (jeton tok-28), grades de test au-dessus des grades existants
+sq "DELETE FROM simaddon_tokens WHERE token='tok-28'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST28'); DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; DELETE FROM PILOTES WHERE callsign='TEST28'; DELETE FROM GRADES WHERE id IN (99281,99282)"
+sq "INSERT INTO GRADES (id,nom,niveau,seuil_heures) VALUES (99281,'Junior28',9001,0),(99282,'Confirmé28',9002,50)"
+sq "INSERT INTO PILOTES (callsign, grade_id, password, prenom, nom, email, admin, actif, langue, mails_actifs) VALUES ('TEST28',99281,'$HASH','<b>Zoé</b>','Test','pilote28@localhost.local',0,1,'fr',1)"
+PID28=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST28'")
+sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PID28,'tok-28',NULL)"
+sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, reservee=0, en_vol=0 WHERE immat='F-TEST1'"
+# vol28 <payload> <note> [options curl] : vol de TEST28 comme SimAddon 6.1.3 ; affiche "code_http durée corps"
+vol28(){ local p="$1" n="$2"; shift 2; marque $L28
+  curl -s -o _vol28.json -w '%{http_code} %{time_total}' --max-time 12 -X POST "$BASE/api/api_import_vol_direct.php" \
+    --data "callsign=TEST28" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+    --data "departure_fuel=1500" --data "arrival_fuel=900" --data "departure_time=10:00" --data "arrival_time=11:00" \
+    --data "payload=$p" --data "note_du_vol=$n" --data "mission=Vol%20Libre" --data "session_token=tok-28" "$@"
+  printf ' %s' "$(cat _vol28.json 2>/dev/null)"; }
+
+# --- vol enregistré : réponse inchangée, mail au pilote dans sa langue, après la réponse
+r=$(vol28 1234 8)
+check_eq "VM1 vol accepté : HTTP 200 (SimAddon 6.1.1 à 6.1.3)" "200" "${r%% *}"
+check_in "VM1b message de succès inchangé" '"status":"success","message":"Thank you for flying with' "$r"
+attendre_log $L28 "SUCCESS: Mail pilote envoye (vol enregistre) - pilote_id: $PID28 - langue: fr"; check_eq "VM2 mail pilote envoyé, tracé" "0" "$?"
+H=$(ml pilote28 html)
+check_eq "VM2b objet en français" "$VA28 · Vol enregistré : $DEP1 → $ARR1" "$(ml pilote28 sujet)"
+check_in "VM2c prénom échappé" "Bonjour &lt;b&gt;Zoé&lt;/b&gt;," "$H"
+check_in "VM2d charge au format français" "1${NB28}234${NB28}kg" "$H"
+check_in "VM2e barre vers le grade suivant (version texte)" "Grade suivant : Confirmé28 (1 h 00 sur 50 h, encore 49 h 00)." "$(ml pilote28 texte)"
+sq "UPDATE PILOTES SET langue='en' WHERE id=$PID28"; rm -f _mail_vols/*.eml
+vol28 1300 7 >/dev/null; attendre_log $L28 "SUCCESS: Mail pilote envoye (vol enregistre) - pilote_id: $PID28 - langue: en"
+check_eq "VM3 pilote anglais : objet en anglais" "$VA28 · Flight logged: $DEP1 → $ARR1" "$(ml pilote28 sujet)"
+sq "UPDATE PILOTES SET langue='fr' WHERE id=$PID28"
+
+# --- vol rejeté : 422 inchangé, raison au pilote, mail admin en HTML
+rm -f _mail_vols/*.eml
+r=$(vol28 1900 0)
+check_in "VR1 vol rejeté : HTTP 422, message inchangé" '422' "${r%% *}"
+check_in "VR1b message du rejet inchangé" '"status":"error","message":"Note du vol invalide (0) pour le vol' "$r"
+attendre_log $L28 "SUCCESS: Mail pilote envoye (vol rejete) - pilote_id: $PID28"
+check_in "VR2 mail pilote : raison telle quelle" "Note du vol invalide (0) pour le vol" "$(ml pilote28 html)"
+check_eq "VR3 mail admin en HTML, nouvel objet" "multipart/alternative|[SimWeb] Vol rejeté : TEST28 $DEP1 → $ARR1" "$(ml admin type)|$(ml admin sujet)"
+# --- doublon (renvoi après un faux échec) : seul l'admin est prévenu
+rm -f _mail_vols/*.eml
+r=$(vol28 1234 8)
+attendre_log $L28 "Mail pilote non envoye (doublon) - callsign: TEST28"
+check_eq "VR4 doublon : pas de mail au pilote, seul l'admin en reçoit un" "rcpt_admin.eml" "$(ls _mail_vols/ | grep rcpt_ | tr '\n' ' ' | sed 's/ $//')"
+# --- limite : plus de 5 rejets dans l'heure, plus aucun mail pour ce pilote (5 rejets posés en base, puis un 6e)
+sq "DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; INSERT INTO VOLS_REJETES (acars_id, callsign, date_rejet) VALUES (0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW())"
+rm -f _mail_vols/*.eml
+r=$(vol28 3106 0)
+attendre_log $L28 "Mails du vol rejete non envoyes (plus de 5 rejets en une heure) - callsign: TEST28"
+check_eq "VL1 6e rejet de l'heure : 422 renvoyé, aucun mail, tracé" "422-0-0" "${r%% *}-$?-$(ls _mail_vols/*.eml 2>/dev/null | wc -l | tr -d ' ')"
+sq "DELETE FROM VOLS_REJETES WHERE callsign='TEST28'"
+
+# --- saisie manuelle : un pilote ne saisit que ses propres vols ; un admin, ceux de tous
+CJ28=$(mktemp); CJ28A=$(mktemp)
+curl -s -c "$CJ28" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST28" --data-urlencode "password=testpw"
+curl -s -c "$CJ28A" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+page=$(curl -s -b "$CJ28" "$BASE/pages/saisie_manuelle.php?lang=fr")
+check_eq "SM1 pilote : seul son indicatif est proposé" "1-0" "$(grep -c '<option value="TEST28" selected' <<<"$page")-$(grep -c '<option value="TEST01"' <<<"$page")"
+D28=$(date -d '-1 day' +%Y-%m-%d)
+sm28(){ local cj="$1" cs="$2" p="$3" h="$4"; shift 4; marque $LM28; curl -s -b "$cj" -X POST "$BASE/pages/saisie_manuelle.php?lang=fr" \
+  --data-urlencode "callsign=$cs" --data-urlencode "immatriculation=F-TEST1" --data-urlencode "departure_icao=$DEP2" --data-urlencode "arrival_icao=$ARR2" \
+  --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" --data-urlencode "departure_datetime=${D28}T$h:00" --data-urlencode "arrival_datetime=${D28}T$h:59" \
+  --data-urlencode "payload=$p" --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre" "$@"; }
+N01=$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")
+r=$(sm28 "$CJ28" TEST01 2100 10)
+check_in "SM2 pilote : vol au nom d'un autre refusé" "Vous ne pouvez saisir un vol que pour votre propre indicatif." "$r"
+check_eq "SM2b rien d'enregistré ni de rejeté pour l'autre pilote" "$N01-0" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID")-$(sq "SELECT COUNT(*) FROM VOLS_REJETES WHERE callsign='TEST01' AND payload=2100")"
+check_in "SM3 admin : peut saisir le vol d'un autre pilote" "Vol ajouté avec succès" "$(sm28 "$CJ28A" TEST28 2300 11)"
+attendre_log $LM28 "SUCCESS: Mail pilote envoye (vol enregistre) - pilote_id: $PID28"  # parti avant le SMTP bloqué
+
+# --- SMTP bloqué (connexion acceptée, aucune réponse) : la réponse n'attend pas les mails
+smtp28 - muet
+r=$(vol28 2400 0); check_eq "VT1 vol rejeté, SMTP bloqué : 422 en moins de 5 s" "422 oui" "${r%% *} $(rapide "$(cut -d' ' -f2 <<<"$r")")"
+r=$(vol28 2500 7); check_eq "VT2 vol accepté, SMTP bloqué : 200 en moins de 5 s" "200 oui" "${r%% *} $(rapide "$(cut -d' ' -f2 <<<"$r")")"
+t=$(sm28 "$CJ28" TEST28 2600 12 -o /dev/null -w '%{time_total}' --max-time 15)
+check_eq "VT3 saisie manuelle, SMTP bloqué : page en moins de 5 s" "oui" "$(rapide "$t")"
+t=$(curl -s -o /dev/null -w '%{time_total}' --max-time 15 -b "$CJ28" "$BASE/pages/saisie_manuelle.php")
+check_eq "VT4 page suivante du même pilote pendant les mails : moins de 5 s (session libérée)" "oui" "$(rapide "$t")"
+# ménage sans attendre : SMTP arrêté, les envois en cours échouent vite (connexion refusée) et sont tracés en échec
+docker rm -f simweb-smtp-vols >/dev/null 2>&1
+rm -rf _mail_vols _vol28.json _mk28; rm -f "$CJ28" "$CJ28A"
+date +%s > _fin28
+sq "DELETE FROM simaddon_tokens WHERE token='tok-28'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID28; DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; DELETE FROM PILOTES WHERE callsign='TEST28'; DELETE FROM GRADES WHERE id IN (99281,99282)"
+sq "UPDATE FLOTTE SET reservee=0, en_vol=0 WHERE immat='F-TEST1'"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

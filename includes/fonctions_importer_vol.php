@@ -18,7 +18,10 @@
  - mettreAJourFinances : Met à jour les recettes d'un appareil.
  - mettreAJourFlotte : Met à jour l'état et la localisation d'un appareil.
  - deduireUsure : Applique l'usure selon la note du vol.
- - rejeterVol : Insère un vol rejeté, envoie un mail et supprime le vol ACARS.
+ - rejeterVol : Insère un vol rejeté, envoie un mail et supprime le vol ACARS (ancien chemin ACARS, plus appelé).
+ - rejeterVolDirect : Insère un vol rejeté (SimAddon, saisie manuelle), sans mail.
+ - progressionGrade : Heures de vol du pilote et grade suivant (même règle que le cron des promotions).
+ - envoyerMailsVolApresReponse : Mails d'un vol (pilote, et admin si rejet), après la réponse au client.
 
  Utilisation :
  - Ces fonctions sont appelées lors de l'import de vols ou du traitement ACARS.
@@ -151,7 +154,8 @@ function detecterDoublonVol($pdo, $callsign, $depart, $dest, $fuelDep, $fuelArr,
 }
 
 /**
- * Insère un vol rejeté dans VOLS_REJETES et envoie un mail (version pour import direct sans FROM_ACARS).
+ * Insère un vol rejeté dans VOLS_REJETES (version pour import direct sans FROM_ACARS).
+ * N'envoie plus de mail depuis le lot 3 (07/12/2026) : l'appelant appelle envoyerMailsVolApresReponse() après sa réponse.
  * @param PDO $pdo Instance PDO
  * @param string $callsign Callsign du pilote
  * @param string $immat Immatriculation de l'avion
@@ -167,7 +171,7 @@ function detecterDoublonVol($pdo, $callsign, $depart, $dest, $fuelDep, $fuelArr,
  * @param string $mission Mission
  * @param string $motif Motif du rejet
  * @param string $horodateur Horodateur
- * @return void
+ * @return true
  */
 function rejeterVolDirect($pdo, $callsign, $immat, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $departure_time, $arrival_time, $payload, $commentaire, $note, $mission, $motif, $horodateur, $logFile = null) {
     if ($logFile === null) {
@@ -204,36 +208,9 @@ function rejeterVolDirect($pdo, $callsign, $immat, $departure_icao, $arrival_ica
 
     logMsg("[rejeterVolDirect] Vol rejeté inséré dans VOLS_REJETES pour callsign=$callsign", $logFile);
 
-    // Envoi d'un mail après rejet
-    try {
-        require_once __DIR__ . '/../includes/PHPMailer/PHPMailer.php';
-        require_once __DIR__ . '/../includes/PHPMailer/SMTP.php';
-        require_once __DIR__ . '/../includes/PHPMailer/Exception.php';
-        
-        $mail = new PHPMailer\PHPMailer\PHPMailer(true);
-
-        $mail->isSMTP();
-        $mail->Host = SMTP_HOST;
-        $mail->SMTPAuth = true;
-        $mail->Username = SMTP_USERNAME;
-        $mail->Password = SMTP_PASSWORD;
-        $mail->SMTPSecure = SMTP_SECURE;
-        $mail->Port = SMTP_PORT;
-        $mail->setFrom(SMTP_FROM_EMAIL, SMTP_FROM_NAME);
-        $mail->addAddress(VA_ADMIN_EMAIL);
-        $mail->Subject = 'Vol rejeté';
-        $mail->CharSet = 'UTF-8';
-        $mail->Body = "Un vol a été rejeté :\n" .
-            "Callsign : " . $callsign . "\n" .
-            "Immatriculation : " . $immat . "\n" .
-            "Départ : " . $departure_icao . "\n" .
-            "Arrivée : " . $arrival_icao . "\n" .
-            "Motif du rejet : " . $motif . "\n";
-        $mail->send();
-        logMsg("[rejeterVolDirect] 📧 Mail envoyé pour vol rejeté callsign=$callsign", $logFile);
-    } catch (Exception $e) {
-        error_log("[rejeterVolDirect] Erreur lors de l'envoi du mail de vol rejeté : " . $e->getMessage());
-    }
+    // Lot 3 (07/12/2026) : plus de mail ici. Les appelants envoient les mails (admin et pilote) APRÈS leur réponse,
+    // par envoyerMailsVolApresReponse() : le mail partait avant le 422, sans délai réglé, et SimAddon abandonne à 100 s.
+    return true;
 }
 
 /**
@@ -769,4 +746,182 @@ function normaliserHeureVol($raw) {
     }
     $heure = sprintf('%02d:%02d:%02d', $h, $i, $sec);
     return $date ? "$date $heure" : $heure;
+}
+
+
+/**
+ * Heures de vol du pilote et grade suivant, pour la barre du mail « vol enregistré ».
+ * Même règle que scripts/promotion_grades_pilotes.php : heures = somme de temps_vol des vols non annulés ;
+ * grade suivant = premier grade de NIVEAU supérieur au grade actuel (PILOTES.grade_id ; aucun grade : niveau 0).
+ * Retour : ['heures', 'actuel' (nom ou null), 'suivant' (nom), 'seuil' (heures), 'du' (seuil atteint, promotion au
+ * prochain passage du cron), 'max' (plus de grade au-dessus)] ; null si la table GRADES est vide ou le pilote inconnu.
+ */
+function progressionGrade($pdo, $piloteId) {
+    $grades = $pdo->query("SELECT id, nom, niveau, seuil_heures FROM GRADES ORDER BY niveau ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC);
+    if (!$grades) {
+        return null;
+    }
+    $st = $pdo->prepare("SELECT grade_id FROM PILOTES WHERE id = ?");
+    $st->execute([$piloteId]);
+    $gradeId = $st->fetchColumn();
+    if ($gradeId === false) {
+        return null;
+    }
+    $st = $pdo->prepare("SELECT SUM(TIME_TO_SEC(temps_vol)) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = ? AND annule = 0");
+    $st->execute([$piloteId]);
+    $heures = ((int)$st->fetchColumn()) / 3600;
+
+    $actuel = null;
+    foreach ($grades as $g) {
+        if ((string)$g['id'] === (string)$gradeId) {
+            $actuel = $g;
+        }
+    }
+    $niveau = $actuel ? (int)$actuel['niveau'] : 0;
+    $suivant = null;
+    foreach ($grades as $g) {
+        if ((int)$g['niveau'] > $niveau) {
+            $suivant = $g;
+            break;
+        }
+    }
+    if ($suivant === null) {
+        return ['heures' => $heures, 'actuel' => $actuel['nom'] ?? null, 'suivant' => null, 'seuil' => 0, 'du' => false, 'max' => true];
+    }
+    $seuil = (int)$suivant['seuil_heures'];
+    return ['heures' => $heures, 'actuel' => $actuel['nom'] ?? null, 'suivant' => $suivant['nom'], 'seuil' => $seuil,
+            'du' => $heures >= $seuil, 'max' => false];
+}
+
+/** Au-delà de ce nombre de vols rejetés en une heure pour un indicatif, ses rejets ne déclenchent plus de mail. */
+if (!defined('MAILS_VOL_REJETS_HEURE')) {
+    define('MAILS_VOL_REJETS_HEURE', 5);
+}
+
+/** Résultat de sendSummaryMail() réduit à [succès, erreur]. */
+function resultatMailVol($r) {
+    if ($r === true || (is_array($r) && !empty($r['success']))) {
+        return [true, ''];
+    }
+    return [false, is_array($r) ? (string)($r['error'] ?? '') : (string)$r];
+}
+
+/**
+ * Mails d'un vol, à appeler APRÈS la réponse (voir envoyerMailsVolApresReponse()).
+ * $v : statut ('enregistre' ou 'rejete'), callsign, immat, icao_dep, icao_arr, mission, note, payload, fuel_dep, fuel_arr,
+ *      heure_dep, heure_arr, commentaire ; si enregistré : temps_vol, recette ; si rejeté : motif, doublon (bool) ;
+ *      source (« SimAddon », « saisie manuelle »), saisi_par ; recap_admin facultatif (['subject', 'body'] : récapitulatif texte de la saisie manuelle).
+ * Rejet : mail à l'admin (HTML) ; mail au pilote sauf si l'un des motifs est un doublon (renvoi après un faux échec :
+ * le vol est déjà enregistré, décision de JF du 07/12/2026). Pilote : sa langue, sauf case décochée dans « Mon Compte ».
+ * Chaque envoi est indépendant : l'échec de l'un n'empêche pas l'autre. Aucune exception ne sort de cette fonction.
+ */
+function envoyerMailsVol($pdo, array $v, $logFile, $prefixe) {
+    require_once __DIR__ . '/mail_utils.php';
+    require_once __DIR__ . '/../lang.php';
+    $rejete = ($v['statut'] ?? '') === 'rejete';
+    $callsign = (string)($v['callsign'] ?? '');
+    // 3 essais, 30 s d'attente et 10 s par essai au plus ; pas de verrou d'envoi (l'ancienne saisie manuelle n'en prenait pas) :
+    // un cron qui tient le verrou ne doit pas garder ce processus des minutes après la réponse
+    $opts = ['maxTotalWaitSeconds' => 30, 'smtpTimeout' => 10, 'enableLock' => false];
+
+    // Limite (relecture sécurité du 07/12/2026, quota OVH de 200 mails par heure) : au-delà de MAILS_VOL_REJETS_HEURE
+    // vols rejetés en une heure pour un même indicatif, ses rejets ne déclenchent plus aucun mail (ni admin ni pilote)
+    if ($rejete) {
+        try {
+            $st = $pdo->prepare("SELECT COUNT(*) FROM VOLS_REJETES WHERE callsign = ? AND date_rejet > NOW() - INTERVAL 1 HOUR");
+            $st->execute([$callsign]);
+            if ((int)$st->fetchColumn() > MAILS_VOL_REJETS_HEURE) {
+                logMsg("[$prefixe] Mails du vol rejete non envoyes (plus de " . MAILS_VOL_REJETS_HEURE . " rejets en une heure) - callsign: $callsign", $logFile);
+                return;
+            }
+        } catch (\Throwable $e) {
+            logMsg("[$prefixe] Limite des mails de rejet illisible, mails envoyes : " . $e->getMessage(), $logFile);
+        }
+    }
+
+    // 1. Admin : vol rejeté (HTML), ou récapitulatif de la saisie manuelle
+    try {
+        if ($rejete) {
+            $c = mailVolRejeteAdminContenu($v);
+            [$ok, $err] = resultatMailVol(sendSummaryMail($c['subject'], $c['html'], null, 3, $opts + ['altBody' => $c['text']]));
+            logMsg($ok ? "[$prefixe] Mail admin vol rejete envoye (callsign=$callsign)" : "[$prefixe] ERREUR: Echec envoi mail admin vol rejete (callsign=$callsign) : $err", $logFile);
+        } elseif (!empty($v['recap_admin'])) {
+            [$ok, $err] = resultatMailVol(sendSummaryMail($v['recap_admin']['subject'], $v['recap_admin']['body'], null, 3, $opts));
+            logMsg($ok ? "[$prefixe] Mail recapitulatif envoye a l'admin" : "[$prefixe] Erreur lors de l'envoi du mail recapitulatif : $err", $logFile);
+        }
+    } catch (\Throwable $e) {
+        logMsg("[$prefixe] EXCEPTION: mail admin : " . $e->getMessage(), $logFile);
+    }
+
+    // 2. Pilote
+    try {
+        if ($rejete && !empty($v['doublon'])) {
+            logMsg("[$prefixe] Mail pilote non envoye (doublon) - callsign: $callsign", $logFile);
+            return;
+        }
+        try {
+            $st = $pdo->prepare("SELECT id, prenom, email, langue, mails_actifs FROM PILOTES WHERE callsign = ?");
+            $st->execute([$callsign]);
+            $pp = $st->fetch(PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            // Migration 015 absente (colonnes langue, mails_actifs) : pas de mail pilote
+            logMsg("[$prefixe] Mail pilote non envoye (colonnes langue/mails_actifs absentes) - callsign: $callsign", $logFile);
+            return;
+        }
+        if (!$pp) {
+            logMsg("[$prefixe] Mail pilote non envoye (pilote inconnu) - callsign: $callsign", $logFile);
+            return;
+        }
+        $pid = $pp['id'];
+        if (empty($pp['mails_actifs'])) {
+            logMsg("[$prefixe] Mail pilote non envoye (desabonne) - pilote_id: $pid", $logFile);
+            return;
+        }
+        if (!filter_var($pp['email'] ?? '', FILTER_VALIDATE_EMAIL)) {
+            logMsg("[$prefixe] Mail pilote non envoye (adresse invalide) - pilote_id: $pid", $logFile);
+            return;
+        }
+        $lang = $pp['langue'] ?? 'fr';
+        $quoi = $rejete ? 'vol rejete' : 'vol enregistre';
+        if ($rejete) {
+            $c = mailVolRejetePiloteContenu($v + ['prenom' => $pp['prenom'] ?? ''], $lang);
+        } else {
+            $type = '';
+            $progression = null;
+            try {
+                $st = $pdo->prepare("SELECT ft.fleet_type FROM FLOTTE f LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id WHERE f.immat = ?");
+                $st->execute([$v['immat'] ?? '']);
+                $type = (string)($st->fetchColumn() ?: '');
+                $progression = progressionGrade($pdo, $pid);
+            } catch (\Throwable $e) {
+                logMsg("[$prefixe] Mail pilote : type d'avion ou grade illisible, mail sans : " . $e->getMessage(), $logFile);
+            }
+            $c = mailVolEnregistreContenu($v + ['prenom' => $pp['prenom'] ?? '', 'type_avion' => $type, 'progression' => $progression], $lang);
+        }
+        // Trace avant l'envoi : une coupure du script par l'hébergeur se voit dans le log
+        logMsg("[$prefixe] Envoi mail pilote ($quoi) - pilote_id: $pid - langue: $lang", $logFile);
+        [$ok, $err] = resultatMailVol(sendSummaryMail($c['subject'], $c['html'], $pp['email'], 3, $opts + ['altBody' => $c['text']]));
+        logMsg($ok ? "[$prefixe] SUCCESS: Mail pilote envoye ($quoi) - pilote_id: $pid - langue: $lang"
+                   : "[$prefixe] ERREUR: Echec envoi mail pilote ($quoi) - pilote_id: $pid : $err", $logFile);
+    } catch (\Throwable $e) {
+        logMsg("[$prefixe] EXCEPTION: mail pilote : " . $e->getMessage(), $logFile);
+    }
+}
+
+/**
+ * Termine la réponse (SimAddon : JSON ; navigateur : page), puis envoie les mails du vol.
+ * Rien ne sort d'ici : la réponse est déjà partie, une erreur ne doit pas finir dans le catch de l'appelant
+ * (qui journaliserait « vol non enregistré » alors que le vol l'est).
+ */
+function envoyerMailsVolApresReponse($pdo, array $v, $logFile, $prefixe) {
+    try {
+        terminerReponse();
+    } catch (\Throwable $e) {
+        logMsg("[$prefixe] EXCEPTION: fin de reponse : " . $e->getMessage(), $logFile);
+    }
+    try {
+        envoyerMailsVol($pdo, $v, $logFile, $prefixe);
+    } catch (\Throwable $e) {
+        logMsg("[$prefixe] EXCEPTION: mails du vol : " . $e->getMessage(), $logFile);
+    }
 }
