@@ -8,7 +8,7 @@ Règles :
 - run_tests.sh : les sections dont le texte a changé ; l'en-tête (avant la section 0) changé : TOUT ;
 - un fichier du site : les sections qui citent son nom ; pour includes/*, aussi celles qui citent un fichier qui l'inclut ;
 - lang/*.php : les sections qui citent une clé ou un texte modifié (ajouté ou retiré), et celles du contrôle des clés ;
-- docker-test/ : les .md, .txt et .gitignore ne comptent pas ;
+- docker-test/ : les .md, .txt, .gitignore et ce script-ci ne comptent pas ;
 - un fichier cité par aucune section : TOUT (rien ne le teste en particulier, la batterie entière fait foi).
 Sections 0 et 1 (démarrage, données) : toujours jouées par run_tests.sh.
 """
@@ -49,7 +49,9 @@ def cite(nom, texte):
 def citants(nom, commit):
     """Fichiers PHP du commit qui citent ce nom (un include et les fichiers qui l'incluent)."""
     sortie = git("grep", "-l", "-E", r"(^|[^A-Za-z0-9_.-])" + re.escape(nom), commit, "--", "*.php") or ""
-    return {os.path.basename(l.split(":", 1)[1]) for l in sortie.splitlines() if ":" in l}
+    # lang/*.php ne fait que citer le nom (doc du site) : ce n'est pas un fichier qui l'inclut
+    chemins = [l.split(":", 1)[1] for l in sortie.splitlines() if ":" in l]
+    return {os.path.basename(c) for c in chemins if not c.startswith("lang/")}
 
 
 CLE = re.compile(r"""^[+-]\s*'([\w.]+)'\s*=>\s*'((?:[^'\\]|\\.)*)'""")
@@ -69,7 +71,8 @@ def textes_lang(base, commit, f):
 
 
 def sections(base, commit):
-    fichiers = [f for f in (git("diff", "--name-only", base, commit) or "").splitlines() if SITE.search(f)]
+    fichiers = [f for f in (git("diff", "--name-only", base, commit) or "").splitlines()
+                if SITE.search(f) and f != "docker-test/sections_a_jouer.py"]
     if not fichiers:
         return "RIEN"
     _, nouv = decouper(git("show", f"{commit}:{SCRIPT}"))
