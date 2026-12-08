@@ -1633,6 +1633,10 @@ smtp29(){ docker rm -f simweb-smtp-lot4 >/dev/null 2>&1; rm -rf _mail_lot4; mkdi
   for i in $(seq 1 30); do docker exec simweb-smtp-lot4 python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done; }
 smtp29 /out
 ml29(){ [ -s "_mail_lot4/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_lot4/rcpt_$1.eml" "$2" 2>&1 | tr -d '\r'; }
+# adm29 <objet exact> <partie> : mail admin reçu avec cet objet (le plus récent). Pas le dernier mail admin :
+# les réessais tardifs de la section 28 (SMTP bloqué) peuvent arriver sur ce serveur pendant la section 29.
+adm29(){ local f; for f in $(ls -r _mail_lot4/tous_*_admin.eml 2>/dev/null); do
+  [ "$(python -I lire_mail.py "$f" sujet 2>&1 | tr -d '\r')" = "$1" ] && { python -I lire_mail.py "$f" "$2" 2>&1 | tr -d '\r'; return; }; done; }
 # php29 '<code>' : code PHP dans le conteneur, avec config, langues et fonctions de mail chargées
 php29(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/lang.php"; require "/var/www/html/includes/mail_utils.php"; '"$1" 2>&1; }
 LI29=../scripts/logs/inscriptions.log
@@ -1642,15 +1646,15 @@ attendre29(){ local mk; mk=$(cat _mk29 2>/dev/null || echo 0); for i in $(seq 1 
 
 # --- habillage des mails admin : contenu inchangé, dans le gabarit
 php29 'sendSummaryMail("Test habillage", "Ligne 1\nA <b> & B", null, 1, ["habillage" => "CRON · TEST", "enableLock" => false]);' >/dev/null
-H=$(ml29 admin html)
-check_eq "HA1 mail admin en texte : HTML + texte" "multipart/alternative" "$(ml29 admin type)"
+H=$(adm29 "Test habillage" html)
+check_eq "HA1 mail admin en texte : HTML + texte" "multipart/alternative" "$(adm29 "Test habillage" type)"
 check_in "HA1b bandeau du gabarit" "CRON · TEST" "$H"
 check_in "HA1c contenu échappé, retours à la ligne gardés" "Ligne 1<br>" "$H"
 check_in "HA1d caractères spéciaux échappés" "A &lt;b&gt; &amp; B" "$H"
-check_in "HA1e version texte = corps d'origine" "A <b> & B" "$(ml29 admin texte)"
+check_in "HA1e version texte = corps d'origine" "A <b> & B" "$(adm29 "Test habillage" texte)"
 php29 'sendSummaryMail("Test habillage html", "<h3>Flotte</h3><ul><li>F-TEST1</li></ul>", null, 1, ["habillage" => "ADMIN · FLOTTE", "corpsHtml" => true, "enableLock" => false]);' >/dev/null
-check_in "HA2 mail admin construit en HTML (corpsHtml) : inséré tel quel" "<li>F-TEST1</li>" "$(ml29 admin html)"
-check_eq "HA2b version texte sans balises" "Flotte|F-TEST1" "$(ml29 admin texte | grep -v '^$' | head -2 | tr '\n' '|' | sed 's/|$//')"
+check_in "HA2 mail admin construit en HTML (corpsHtml) : inséré tel quel" "<li>F-TEST1</li>" "$(adm29 "Test habillage html" html)"
+check_eq "HA2b version texte sans balises" "Flotte|F-TEST1" "$(adm29 "Test habillage html" texte | grep -v '^$' | head -2 | tr '\n' '|' | sed 's/|$//')"
 
 # --- salaire (présentation A), contenu en PHP direct
 SAL='["callsign"=>"TEST29","prenom"=>"<b>Zoé</b>","mois_ts"=>strtotime("2026-11-15"),"date_paiement"=>"2026-12-01","heures"=>18.5,"taux_horaire"=>45,"bonus_fret"=>1250,"fret_kg"=>12400,"prime_risque"=>0,"nb_controles"=>0,"montant"=>2082.5,"pdf"=>true]'
@@ -1685,8 +1689,9 @@ check_in "PR4 barre vers le grade suivant (version texte)" "Grade suivant : Lég
 check_eq "PR5 certificat PDF joint" "certificat_TEST29.pdf application/pdf %PDF" "$(ml29 pilote29 pj)"
 check_eq "PR5b promotion envoyée même avec les mails coupés (mails_actifs=0)" "oui" "$([ -s _mail_lot4/rcpt_pilote29.eml ] && echo oui || echo non)"
 check_eq "PR6 certificat temporaire supprimé après l'envoi" "$CERT0" "$(docker exec simweb-web-test sh -c 'ls /tmp/certif_* 2>/dev/null | wc -l')"
-check_in "PR7 récapitulatif admin habillé" "CRON · PROMOTIONS" "$(ml29 admin html)"
-check_in "PR7b récapitulatif : contenu inchangé" "TEST29" "$(ml29 admin html)"
+RP29=$(php29 'echo t_mail("script_promotion_recap_subject");')
+check_in "PR7 récapitulatif admin habillé" "CRON · PROMOTIONS" "$(adm29 "$RP29" html)"
+check_in "PR7b récapitulatif : contenu inchangé" "TEST29" "$(adm29 "$RP29" html)"
 r=$(php29 'require "/var/www/html/includes/generer_certificat.php"; $p = genererCertificatPromotionPDF(["prenom"=>"Zoé","nom"=>"Test","callsign"=>"TEST29","grade"=>"Ascenso","heures"=>3,"date"=>0], "es"); echo substr(file_get_contents($p),0,4), filesize($p) > 1000 ? " ok" : " vide"; unlink($p);')
 check_eq "PR8 certificat en espagnol généré (PDF non vide)" "%PDF ok" "$r"
 
@@ -1705,8 +1710,8 @@ check_in "IN5 étape 1 : lien de SimAddon (le même que la page d'accueil)" "hre
 check_in "IN5b étape 2 : connexion au site" 'href="http://localhost:8080/login.php"' "$H"
 check_in "IN5c étape 3 : documentation du site" 'href="http://localhost:8080/pages/documentation.php"' "$H"
 check_in "IN5d étape 3 : wiki de SimAddon" 'href="https://github.com/Skall34/SimAddon/wiki"' "$H"
-check_in "IN6 mail admin habillé, contenu inchangé" "Callsign : SKY9929" "$(ml29 admin html)"
-check_in "IN6b bandeau NOUVEAU PILOTE" "NOUVEAU PILOTE" "$(ml29 admin html)"
+check_in "IN6 mail admin habillé, contenu inchangé" "Callsign : SKY9929" "$(adm29 "Nouvelle inscription pilote" html)"
+check_in "IN6b bandeau NOUVEAU PILOTE" "NOUVEAU PILOTE" "$(adm29 "Nouvelle inscription pilote" html)"
 
 # --- mot de passe oublié : mail dans la langue du visiteur ; en cas d'échec, aucune erreur SMTP à l'écran
 sq "DELETE FROM rate_limits WHERE action='forgot_password'"

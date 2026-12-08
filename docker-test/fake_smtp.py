@@ -87,7 +87,11 @@ class Session(socketserver.StreamRequestHandler):
                 else:
                     if DOSSIER:
                         # dernier.eml : dernier message ; rcpt_<partie locale>.eml : dernier message de ce destinataire
-                        for nom in ("dernier.eml", "rcpt_" + "".join(c for c in rcpt if c.isalnum() or c in "-_.") + ".eml"):
+                        # tous_<n°>_<partie locale>.eml : chaque message gardé (section 29 : un mail tardif d'une autre
+                        # section, arrivé sur ce serveur, ne doit pas masquer celui qu'on cherche)
+                        local = "".join(c for c in rcpt if c.isalnum() or c in "-_.")
+                        ESSAIS["#"] = ESSAIS.get("#", 0) + 1
+                        for nom in ("dernier.eml", "rcpt_" + local + ".eml", "tous_%04d_%s.eml" % (ESSAIS["#"], local)):
                             with open(DOSSIER + "/" + nom, "wb") as f:
                                 f.write(b"".join(message))
                     self.ecrire("250 2.0.0 Ok: queued")
