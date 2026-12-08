@@ -21,6 +21,7 @@
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/mail_utils.php';
+require_once __DIR__ . '/../includes/generer_certificat.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../lang.php';
 
@@ -60,7 +61,7 @@ if ($dryRun) {
     }
     echo "\n";
 }
-$stmtPilotes = $pdo->query("SELECT id, email, grade_id, prenom, nom, callsign FROM PILOTES");
+$stmtPilotes = $pdo->query("SELECT id, email, grade_id, prenom, nom, callsign, langue FROM PILOTES");
 $pilotes = $stmtPilotes->fetchAll(PDO::FETCH_ASSOC);
 
 // Initialiser le tableau des promotions
@@ -100,14 +101,63 @@ foreach ($pilotes as $pilote) {
             $stmtUpdate->execute([$nouveau_grade_id, $pilote['id']]);
 
             // Envoyer un mail de notification au pilote
+            // Lot 4 des mails (08/12/2026) : mail en HTML dans la langue du pilote, barre vers le grade suivant,
+            // certificat de promotion en PDF joint (supprimé après l'envoi)
             $to = $pilote['email'];
-            $subject = t_mail('script_promotion_subject', ['grade' => $grade_nom]);
-            $message = t_mail('script_promotion_greeting', ['firstname' => htmlspecialchars($pilote['prenom']), 'lastname' => htmlspecialchars($pilote['nom'])]) . "<br><br>";
-            $message .= t_mail('script_promotion_congrats', ['grade' => $grade_nom]) . "<br>";
-            $message .= t_mail('script_promotion_continue') . "<br><br>";
-            $message .= t_mail('script_promotion_team');
-            
-            $mailResult = sendSummaryMail($subject, $message, $to);
+            $langPilote = $pilote['langue'] ?? 'fr';
+            $suivant = null;
+            foreach ($grades as $g) {
+                if ($g['niveau'] > $nouveau_grade_data['niveau']) {
+                    $suivant = $g;
+                    break;
+                }
+            }
+            $progression = $suivant === null
+                ? ['heures' => $total_heures, 'actuel' => $grade_nom, 'suivant' => null, 'seuil' => 0, 'du' => false, 'max' => true]
+                : ['heures' => $total_heures, 'actuel' => $grade_nom, 'suivant' => $suivant['nom'], 'seuil' => $suivant['seuil'],
+                   'du' => $total_heures >= $suivant['seuil'], 'max' => false];
+            $certificat = null;
+            try {
+                $certificat = genererCertificatPromotionPDF([
+                    'prenom' => $pilote['prenom'], 'nom' => $pilote['nom'], 'callsign' => $pilote['callsign'],
+                    'grade' => $grade_nom, 'date' => time(), 'heures' => $total_heures,
+                ], $langPilote);
+            } catch (\Throwable $e) {
+                logMsg("Certificat de promotion non genere pour {$pilote['callsign']} : " . $e->getMessage(), __DIR__ . '/logs/promotion_grades.log');
+                $certificat = null;
+            }
+            try {
+                // Une erreur de mise en page ne doit jamais arrêter la boucle (grade déjà écrit) : repli en texte simple
+                try {
+                    $contenuPromo = mailPromotionContenu([
+                        'callsign' => $pilote['callsign'],
+                        'prenom' => $pilote['prenom'],
+                        'grade' => $grade_nom,
+                        'heures' => $total_heures,
+                        'date' => time(),
+                        'progression' => $progression,
+                        'certificat' => $certificat !== null,
+                    ], $langPilote);
+                } catch (\Throwable $e) {
+                    logMsg("Mise en page du mail de promotion ({$pilote['callsign']}) : " . $e->getMessage() . ' ; envoi en texte simple', __DIR__ . '/logs/promotion_grades.log');
+                    $contenuPromo = ['subject' => "Promotion : $grade_nom", 'html' => "Nouveau grade : $grade_nom", 'text' => "Nouveau grade : $grade_nom"];
+                }
+                $subject = $contenuPromo['subject'];
+                $message = $contenuPromo['html'];
+                $optionsPromo = ['altBody' => $contenuPromo['text']];
+                if ($certificat !== null) {
+                    $optionsPromo['attachments'] = [['path' => $certificat, 'name' => 'certificat_' . $pilote['callsign'] . '.pdf']];
+                }
+
+                $mailResult = sendSummaryMail($subject, $message, $to, 10, $optionsPromo);
+            } catch (\Throwable $e) {
+                $mailResult = 'Exception : ' . $e->getMessage();
+            } finally {
+                // le certificat (nom du pilote) ne reste jamais dans le dossier temporaire
+                if ($certificat !== null && file_exists($certificat)) {
+                    @unlink($certificat);
+                }
+            }
             if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
                 logMsg("Mail de promotion envoye a $to", __DIR__ . '/logs/promotion_grades.log');
             } else {
@@ -122,7 +172,7 @@ foreach ($pilotes as $pilote) {
         }
 
         // Logger et ajouter au tableau de promotions
-        $promotions[] = "- {$pilote['callsign']} ({$pilote['prenom']} {$pilote['nom']}) : {$grade_nom} (" . number_format($total_heures, 2) . "h)\n";
+        $promotions[] = htmlspecialchars("- {$pilote['callsign']} ({$pilote['prenom']} {$pilote['nom']}) : {$grade_nom} (" . number_format($total_heures, 2) . "h)\n"); // nom saisi par le pilote : échappé (récapitulatif en HTML)
         logMsg("[PROMOTION] {$pilote['callsign']} promu au grade {$grade_nom}", __DIR__ . '/logs/promotion_grades.log');
     }
 }
@@ -134,7 +184,7 @@ if (!$dryRun) {
         $body = t_mail('script_promotion_recap_greeting') . "<br><br>";
         $body .= t_mail('script_promotion_recap_intro') . "<br><pre>" . implode("", $promotions) . "</pre><br>";
         $body .= t_mail('script_promotion_recap_signature');
-        $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
+        $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL, 10, ['habillage' => 'CRON · PROMOTIONS', 'corpsHtml' => true]);
         if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
             logMsg("Mail recapitulatif envoye a " . VA_ADMIN_EMAIL, __DIR__ . '/logs/promotion_grades.log');
         } else {
@@ -150,7 +200,7 @@ if (!$dryRun) {
         $body = t_mail('script_promotion_recap_greeting') . "<br><br>";
         $body .= t_mail('script_promotion_recap_none') . "<br><br>";
         $body .= t_mail('script_promotion_recap_signature');
-        $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
+        $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL, 10, ['habillage' => 'CRON · PROMOTIONS', 'corpsHtml' => true]);
         if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
             logMsg("Mail récapitulatif (aucune promotion) envoyé à " . VA_ADMIN_EMAIL, __DIR__ . '/logs/promotion_grades.log');
         } else {

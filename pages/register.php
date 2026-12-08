@@ -1,4 +1,6 @@
 <?php
+// Page tamponnée : rendue au navigateur avant les mails d'inscription (terminerReponse(), lot 4 du 08/12/2026)
+ob_start();
 session_start();
 require_once(__DIR__ . "/../includes/db_connect.php");
 require_once __DIR__ . '/../includes/mot_de_passe.php';
@@ -67,8 +69,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         $hash = password_hash($mdp, PASSWORD_DEFAULT);
         // Affecter le grade 1 (Junior) à tout nouveau pilote
-        $stmt = $pdo->prepare("INSERT INTO PILOTES (callsign, password, prenom, nom, email, admin, grade_id, revenus, actif) VALUES (?, ?, ?, ?, ?, 0, 1, 0, 1)");
-        if(!$stmt->execute([$callsign, $hash, $prenom, $nom, $email])) {
+        // Langue du site au moment de l'inscription : celle des mails du pilote (lot 4, 08/12/2026)
+        $langueInscription = langue_autorisee($_SESSION['lang'] ?? null) ? $_SESSION['lang'] : 'fr';
+        $stmt = $pdo->prepare("INSERT INTO PILOTES (callsign, password, prenom, nom, email, admin, grade_id, revenus, actif, langue) VALUES (?, ?, ?, ?, ?, 0, 1, 0, 1, ?)");
+        if(!$stmt->execute([$callsign, $hash, $prenom, $nom, $email, $langueInscription])) {
             $errors[] = t('register_error_insert');
         } else {
             $_SESSION['user'] = [
@@ -76,32 +80,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'prenom' => $prenom,
                 'nom' => $nom,
             ];
-            // Envoi d'un mail à l'admin
-            try {
-                require_once __DIR__ . '/../includes/mail_utils.php';
-                require_once __DIR__ . '/../includes/PHPMailer/PHPMailer.php';
-                require_once __DIR__ . '/../includes/PHPMailer/SMTP.php';
-                require_once __DIR__ . '/../includes/PHPMailer/Exception.php';
-                $mail = new PHPMailer\PHPMailer\PHPMailer(true);
-                $mail->isSMTP();
-                $mail->Host = SMTP_HOST;
-                $mail->SMTPAuth = true;
-                $mail->Username = SMTP_USERNAME;
-                $mail->Password = SMTP_PASSWORD;
-                $mail->SMTPSecure = SMTP_SECURE;
-                $mail->Port = SMTP_PORT;
-                $mail->setFrom(SMTP_FROM_EMAIL, SMTP_FROM_NAME);
-                $mail->addAddress(VA_ADMIN_EMAIL);
-                $mail->Subject = 'Nouvelle inscription pilote';
-                $mail->CharSet = 'UTF-8';
-                $mail->Body = "Un nouveau pilote vient de s'inscrire :\n" .
-                    "Callsign : $callsign\n" .
-                    "Nom : $prenom $nom\n" .
-                    "Email : $email\n";
-                $mail->send();
-            } catch (Exception $e) {
-                // Optionnel : log ou ignorer
-            }
+            // Mails envoyés après l'affichage de la page (fin du script) : admin, puis bienvenue au pilote
+            $mailsInscription = [
+                'callsign' => $callsign,
+                'prenom' => $prenom,
+                'nom' => $nom,
+                'email' => $email,
+                'langue' => $langueInscription,
+            ];
         }
     }
 }
@@ -156,4 +142,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <?php
 include __DIR__ . '/../includes/footer.php';
+
+// Mails de l'inscription, après la page (lot 4 des mails, 08/12/2026) : le visiteur n'attend pas le serveur de mail.
+// Admin : habillage commun, contenu inchangé. Pilote : mail de bienvenue dans la langue du site (3 essais, 30 s au plus).
+if (!empty($mailsInscription)) {
+    require_once __DIR__ . '/../includes/mail_utils.php';
+    require_once __DIR__ . '/../includes/log_func.php';
+    terminerReponse();
+    $logInscr = __DIR__ . '/../scripts/logs/inscriptions.log';
+    $mi = $mailsInscription;
+    try {
+        $corpsAdmin = "Un nouveau pilote vient de s'inscrire :\n"
+            . "Callsign : {$mi['callsign']}\n"
+            . "Nom : {$mi['prenom']} {$mi['nom']}\n"
+            . "Email : {$mi['email']}\n"
+            . "Langue : {$mi['langue']}\n";
+        $rA = sendSummaryMail('Nouvelle inscription pilote', $corpsAdmin, null, 3, ['habillage' => 'NOUVEAU PILOTE', 'maxTotalWaitSeconds' => 30]);
+        if ($rA === true || (is_array($rA) && !empty($rA['success']))) {
+            logMsg("SUCCESS: Mail admin envoye (inscription) - callsign: {$mi['callsign']}", $logInscr);
+        } else {
+            logMsg("ERREUR: Echec envoi mail admin (inscription) - callsign: {$mi['callsign']} : " . (is_array($rA) ? ($rA['error'] ?? '') : (string)$rA), $logInscr);
+        }
+    } catch (\Throwable $e) {
+        logMsg("EXCEPTION: mail admin (inscription) - callsign: {$mi['callsign']} : " . $e->getMessage(), $logInscr);
+    }
+    try {
+        if (!filter_var($mi['email'], FILTER_VALIDATE_EMAIL)) {
+            logMsg("Mail de bienvenue non envoye (adresse invalide) - callsign: {$mi['callsign']}", $logInscr);
+        } else {
+            $cb = mailBienvenueContenu([
+                'callsign' => $mi['callsign'],
+                'prenom' => $mi['prenom'],
+                'lien_simaddon' => mailLienSimAddon($pdo),
+            ], $mi['langue']);
+            logMsg("Envoi mail de bienvenue - callsign: {$mi['callsign']} - langue: {$mi['langue']}", $logInscr);
+            $rB = sendSummaryMail($cb['subject'], $cb['html'], $mi['email'], 3, ['altBody' => $cb['text'], 'maxTotalWaitSeconds' => 30]);
+            if ($rB === true || (is_array($rB) && !empty($rB['success']))) {
+                logMsg("SUCCESS: Mail de bienvenue envoye - callsign: {$mi['callsign']} - langue: {$mi['langue']}", $logInscr);
+            } else {
+                logMsg("ERREUR: Echec envoi mail de bienvenue - callsign: {$mi['callsign']} : " . (is_array($rB) ? ($rB['error'] ?? '') : (string)$rB), $logInscr);
+            }
+        }
+    } catch (\Throwable $e) {
+        logMsg("EXCEPTION: mail de bienvenue - callsign: {$mi['callsign']} : " . $e->getMessage(), $logInscr);
+    }
+}
 ?>

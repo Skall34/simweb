@@ -227,7 +227,7 @@ if ($action === 'acheter' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     '<li><strong>' . t('admin_flotte_mail_mode_achat') . ' :</strong> ' . ($achat_mode === 'credit' ? t('admin_flotte_mail_mode_credit') : t('admin_flotte_mail_mode_comptant')) . '</li>' .
                     '</ul>';
                 if (defined('VA_ADMIN_EMAIL') && VA_ADMIN_EMAIL) {
-                    sendSummaryMail($mailSubject, $mailBody, VA_ADMIN_EMAIL);
+                    sendSummaryMail($mailSubject, $mailBody, VA_ADMIN_EMAIL, 10, ['habillage' => 'ADMIN · FLOTTE', 'corpsHtml' => true]);
                 }
 
                 header('Location: admin_flotte.php');

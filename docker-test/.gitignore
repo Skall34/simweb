@@ -5,8 +5,12 @@ rapport_tests.html
 _mail_resa/
 _mail_logs/
 _mail_vols/
+_mail_cron/
+_mail_lot4/
 _vol28.*
 _mk28
 *.eml
 _run_sections.sh
 _fin28
+__pycache__/
+_mk29

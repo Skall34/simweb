@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             '<li><strong>' . t('admin_lines_mail_date') . ' :</strong> ' . date('Y-m-d H:i:s') . '</li>' .
                             '</ul>';
                         if (defined('VA_ADMIN_EMAIL') && VA_ADMIN_EMAIL) {
-                            $mailResult = sendSummaryMail($mailSubject, $mailBody, VA_ADMIN_EMAIL);
+                            $mailResult = sendSummaryMail($mailSubject, $mailBody, VA_ADMIN_EMAIL, 10, ['habillage' => 'ADMIN · LIGNES', 'corpsHtml' => true]);
                             if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
                                 logMsg('Mail admin_lines envoyé pour ligne ' . $icao_dep . '->' . $icao_arr, __DIR__ . '/../scripts/logs/admin_lignes.log');
                             } else {

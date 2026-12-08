@@ -1,12 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/rate_limit.php';
-require_once __DIR__ . '/../includes/PHPMailer/PHPMailer.php';
-require_once __DIR__ . '/../includes/PHPMailer/SMTP.php';
-require_once __DIR__ . '/../includes/PHPMailer/Exception.php';
-
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
+require_once __DIR__ . '/../includes/mail_utils.php';
+require_once __DIR__ . '/../includes/log_func.php';
 
 include __DIR__ . '/../includes/header.php';
 
@@ -32,27 +28,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute(['email' => $email, 'token' => $token, 'expires' => $expires]);
 
         $resetLink = VA_BASE_URL . "/pages/reset_password.php?token=$token";
-        $subject = t('forgot_mail_subject');
-        $body = t('forgot_mail_body', ['resetLink' => $resetLink]);
-
-        $mailer = new PHPMailer(true);
-        try {
-            $mailer->isSMTP();
-            $mailer->Host = SMTP_HOST;
-            $mailer->SMTPAuth = true;
-            $mailer->Username = SMTP_USERNAME;
-            $mailer->Password = SMTP_PASSWORD;
-            $mailer->SMTPSecure = SMTP_SECURE;
-            $mailer->Port = SMTP_PORT;
-            $mailer->setFrom(SMTP_FROM_EMAIL, SMTP_FROM_NAME);
-            $mailer->addAddress($email);
-            $mailer->Subject = $subject;
-            $mailer->CharSet = 'UTF-8';
-            $mailer->Body = $body;
-            $mailer->send();
+        // Mail en HTML dans la langue du visiteur (lot 4 des mails, 08/12/2026). Le visiteur attend la réponse :
+        // 2 essais, 10 s d'attente au plus. L'erreur du serveur de mail va au log, jamais à l'écran.
+        $contenuMdp = mailMotDePasseContenu($resetLink, $_SESSION['lang'] ?? 'fr');
+        $rMdp = sendSummaryMail($contenuMdp['subject'], $contenuMdp['html'], $email, 2, ['altBody' => $contenuMdp['text'], 'maxTotalWaitSeconds' => 10]);
+        if ($rMdp === true || (is_array($rMdp) && !empty($rMdp['success']))) {
             $msg = t('forgot_success_mail');
-        } catch (Exception $e) {
-            $msg = t('forgot_error_mail') . $mailer->ErrorInfo;
+        } else {
+            $msg = t('forgot_error_mail');
+            logMsg('ERREUR: mail de mot de passe oublie non envoye : ' . (is_array($rMdp) ? ($rMdp['error'] ?? '') : (string)$rMdp), __DIR__ . '/../scripts/logs/login.log');
         }
     } else {
         $msg = t('forgot_error_email_unknown');

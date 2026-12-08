@@ -485,9 +485,9 @@ echo "== 14. Crons financiers : pas de double exécution (M-04) =="
 cli(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php "/var/www/html/scripts/$1" "${@:2}" 2>&1; }
 # Faux SMTP (fake_smtp.py) dans l'espace réseau du conteneur web, sur localhost:25 (smtp du config.ini local) :
 # sans lui, chaque mail récapitulatif fait 10 essais et ~2 min d'attente (10 min perdues sur cette section). Tests seuls.
-docker rm -f simweb-smtp-cron >/dev/null 2>&1
+docker rm -f simweb-smtp-cron >/dev/null 2>&1; rm -rf _mail_cron; mkdir -p _mail_cron; chmod 777 _mail_cron 2>/dev/null
 MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-cron --network container:simweb-web-test \
-    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" python:3.12-alpine python -u /s/fake_smtp.py 25 >/dev/null
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_cron:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
 for i in $(seq 1 30); do docker exec simweb-smtp-cron python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
 nbass(){ sq "SELECT COUNT(*) FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"; }
 sq "DELETE FROM finances_depenses WHERE type='assurance' AND date >= DATE_FORMAT(CURDATE(),'%Y-%m-01')"
@@ -522,6 +522,11 @@ REV0=$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")
 MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/paiement_salaires_pilotes.php >/dev/null 2>&1
 check_eq "C5 1er paiement des salaires : 1 salaire pour la période" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$PERIODE'")"
 REV1=$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")
+# lot 4 des mails (08/12/2026) : le mail de salaire part en HTML (présentation A), fiche de paie PDF jointe
+lm14(){ python -I lire_mail.py _mail_cron/rcpt_test.eml "$1" 2>&1 | tr -d '\r'; }
+check_eq "CS1 mail de salaire : HTML + texte + pièce jointe" "multipart/mixed" "$(lm14 type)"
+check_in "CS1b fiche de paie PDF jointe" "application/pdf %PDF" "$(lm14 pj)"
+check_in "CS1c mail dans le gabarit (SALAIRE VERSÉ)" "SALAIRE VERSÉ" "$(lm14 html)"
 out=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/paiement_salaires_pilotes.php 2>&1)
 check_eq "C6 2e lancement : toujours 1 salaire" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$PERIODE'")"
 check_eq "C6b revenus du pilote non augmentés une 2e fois" "$REV1" "$(sq "SELECT revenus FROM PILOTES WHERE id=$PID")"
@@ -530,6 +535,7 @@ if [ "$REV1" != "$REV0" ]; then ok "C7 le 1er paiement a bien augmenté les reve
 check_eq "C8 salaire du mois précédent intact (pas pris pour celui-ci)" "1" "$(sq "SELECT COUNT(*) FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement='$MOISVOL'")"
 sq "DELETE FROM SALAIRES WHERE id_pilote=$PID AND date_de_paiement IN ('$PERIODE','$MOISVOL')"
 docker rm -f simweb-smtp-cron >/dev/null 2>&1
+rm -rf _mail_cron
 
 echo "== 15. G-11 droits super-admin, G-09 formulaires venant d'un autre site =="
 sq "DELETE FROM PILOTES WHERE callsign IN ('SKY0707','TSTADM','TSTPIL')"
@@ -1614,6 +1620,113 @@ rm -rf _mail_vols _vol28.json _mk28; rm -f "$CJ28" "$CJ28A"
 date +%s > _fin28
 sq "DELETE FROM simaddon_tokens WHERE token='tok-28'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$PID28; DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; DELETE FROM PILOTES WHERE callsign='TEST28'; DELETE FROM GRADES WHERE id IN (99281,99282)"
 sq "UPDATE FLOTTE SET reservee=0, en_vol=0 WHERE immat='F-TEST1'"
+
+echo "== 29. Mails du lot 4 : habillage admin, salaire, promotion + certificat PDF, bienvenue, mot de passe (08/12/2026) =="
+# Choix de JF du 08/12 : habillage commun pour les mails admin (contenu inchangé), salaire A, promotion B avec certificat
+# PDF joint, bienvenue A (release SimAddon, connexion, doc du site + wiki), vouvoiement partout, mot de passe sans erreur SMTP à l'écran.
+# Section courte (budget 30 s) : contenus vérifiés en PHP direct, un seul envoi réel par sorte de mail, aucune attente de réessai.
+NB29=$(printf '\302\240')  # espace insécable (UTF-8)
+VA29=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_NAME;')
+smtp29(){ docker rm -f simweb-smtp-lot4 >/dev/null 2>&1; rm -rf _mail_lot4; mkdir -p _mail_lot4; chmod 777 _mail_lot4 2>/dev/null
+  MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-lot4 --network container:simweb-web-test \
+    -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_lot4:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 "$@" >/dev/null
+  for i in $(seq 1 30); do docker exec simweb-smtp-lot4 python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done; }
+smtp29 /out
+ml29(){ [ -s "_mail_lot4/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_lot4/rcpt_$1.eml" "$2" 2>&1 | tr -d '\r'; }
+# php29 '<code>' : code PHP dans le conteneur, avec config, langues et fonctions de mail chargées
+php29(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/lang.php"; require "/var/www/html/includes/mail_utils.php"; '"$1" 2>&1; }
+LI29=../scripts/logs/inscriptions.log
+# attendre29 <fichier> <texte> : trace écrite depuis le repère (marque29 avant la requête), 10 s au plus
+marque29(){ wc -l < "$1" > _mk29 2>/dev/null || echo 0 > _mk29; }
+attendre29(){ local mk; mk=$(cat _mk29 2>/dev/null || echo 0); for i in $(seq 1 20); do tail -n +$((mk+1)) "$1" 2>/dev/null | grep -qF -- "$2" && return 0; sleep 0.5; done; return 1; }
+
+# --- habillage des mails admin : contenu inchangé, dans le gabarit
+php29 'sendSummaryMail("Test habillage", "Ligne 1\nA <b> & B", null, 1, ["habillage" => "CRON · TEST", "enableLock" => false]);' >/dev/null
+H=$(ml29 admin html)
+check_eq "HA1 mail admin en texte : HTML + texte" "multipart/alternative" "$(ml29 admin type)"
+check_in "HA1b bandeau du gabarit" "CRON · TEST" "$H"
+check_in "HA1c contenu échappé, retours à la ligne gardés" "Ligne 1<br>" "$H"
+check_in "HA1d caractères spéciaux échappés" "A &lt;b&gt; &amp; B" "$H"
+check_in "HA1e version texte = corps d'origine" "A <b> & B" "$(ml29 admin texte)"
+php29 'sendSummaryMail("Test habillage html", "<h3>Flotte</h3><ul><li>F-TEST1</li></ul>", null, 1, ["habillage" => "ADMIN · FLOTTE", "corpsHtml" => true, "enableLock" => false]);' >/dev/null
+check_in "HA2 mail admin construit en HTML (corpsHtml) : inséré tel quel" "<li>F-TEST1</li>" "$(ml29 admin html)"
+check_eq "HA2b version texte sans balises" "Flotte|F-TEST1" "$(ml29 admin texte | grep -v '^$' | head -2 | tr '\n' '|' | sed 's/|$//')"
+
+# --- salaire (présentation A), contenu en PHP direct
+SAL='["callsign"=>"TEST29","prenom"=>"<b>Zoé</b>","mois_ts"=>strtotime("2026-11-15"),"date_paiement"=>"2026-12-01","heures"=>18.5,"taux_horaire"=>45,"bonus_fret"=>1250,"fret_kg"=>12400,"prime_risque"=>0,"nb_controles"=>0,"montant"=>2082.5,"pdf"=>true]'
+r=$(php29 '$c = mailSalaireContenu('"$SAL"', "fr"); echo $c["subject"], "\n", $c["html"], "\n@@TEXTE@@\n", $c["text"];')
+check_eq "SA1 objet du salaire, mois en toutes lettres" "$VA29 · Votre salaire de novembre 2026" "$(head -1 <<<"$r")"
+check_in "SA2 total au format français" "2${NB29}082,50${NB29}€" "$r"
+check_in "SA2b heures et taux horaire" "18 h 30" "$r"
+check_in "SA2c taux horaire" "à 45,00${NB29}€/h" "$r"
+check_in "SA3 prénom échappé, vouvoiement" "Bonjour &lt;b&gt;Zoé&lt;/b&gt;,<br>votre salaire de novembre 2026 a été versé le 01/12/2026." "$r"
+not_in "SA3b pas de prime de risque à 0" "PRIME DE RISQUE" "$r"
+check_in "SA3c fiche de paie annoncée" "Votre fiche de paie est jointe à ce mail (PDF)." "$r"
+check_in "SA3d toujours envoyé : pied le dit" "même si vous avez désactivé les autres" "$r"
+r=$(php29 '$d='"$SAL"'; $d["prime_risque"]=120; $d["nb_controles"]=2; $c = mailSalaireContenu($d, "en"); echo $c["subject"], "\n", $c["html"];')
+check_eq "SA4 pilote anglais : objet en anglais" "$VA29 · Your salary for November 2026" "$(head -1 <<<"$r")"
+check_in "SA4b prime de risque affichée si > 0" "2 check flight(s)" "$r"
+
+# --- promotion (présentation B) : vrai cron, pilote TEST29 promu, certificat PDF joint puis supprimé
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign IN ('TEST29','SKY9929')); DELETE FROM PILOTES WHERE callsign IN ('TEST29','SKY9929'); DELETE FROM GRADES WHERE id IN (99291,99292,99293)"
+# seuils au-dessus des heures des autres pilotes de test (aucun autre n'est promu vers ces grades)
+sq "INSERT INTO GRADES (id,nom,niveau,seuil_heures) VALUES (99291,'Junior29',9101,700),(99292,'Capitaine29',9102,800),(99293,'Légende29',9103,2000)"
+sq "INSERT INTO PILOTES (callsign, grade_id, password, prenom, nom, email, admin, actif, langue, mails_actifs) VALUES ('TEST29',99291,'$HASH','<b>Zoé</b>','Test','pilote29@localhost.local',0,1,'fr',0)"
+PID29=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST29'")
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE() - INTERVAL 2 DAY,$PID29,(SELECT id FROM FLOTTE WHERE immat='F-TEST1'),'$DEP1','$ARR1',500,400,'10:00','12:00','830:00:00',0)"
+CERT0=$(docker exec simweb-web-test sh -c 'ls /tmp/certif_* 2>/dev/null | wc -l')
+MSYS_NO_PATHCONV=1 docker exec simweb-web-test php /var/www/html/scripts/promotion_grades_pilotes.php >/dev/null 2>&1
+check_eq "PR1 pilote promu (Capitaine29)" "99292" "$(sq "SELECT grade_id FROM PILOTES WHERE id=$PID29")"
+check_eq "PR2 objet en français, vouvoiement" "$VA29 · Félicitations : vous êtes Capitaine29" "$(ml29 pilote29 sujet)"
+H=$(ml29 pilote29 html)
+check_in "PR3 nouveau grade en grand" "NOUVEAU GRADE" "$H"
+check_in "PR3b prénom échappé" "Bonjour &lt;b&gt;Zoé&lt;/b&gt;," "$H"
+check_in "PR4 barre vers le grade suivant (version texte)" "Grade suivant : Légende29 (830 h 00 sur 2${NB29}000 h, encore 1170 h 00)." "$(ml29 pilote29 texte)"
+check_eq "PR5 certificat PDF joint" "certificat_TEST29.pdf application/pdf %PDF" "$(ml29 pilote29 pj)"
+check_eq "PR5b promotion envoyée même avec les mails coupés (mails_actifs=0)" "oui" "$([ -s _mail_lot4/rcpt_pilote29.eml ] && echo oui || echo non)"
+check_eq "PR6 certificat temporaire supprimé après l'envoi" "$CERT0" "$(docker exec simweb-web-test sh -c 'ls /tmp/certif_* 2>/dev/null | wc -l')"
+check_in "PR7 récapitulatif admin habillé" "CRON · PROMOTIONS" "$(ml29 admin html)"
+check_in "PR7b récapitulatif : contenu inchangé" "TEST29" "$(ml29 admin html)"
+r=$(php29 'require "/var/www/html/includes/generer_certificat.php"; $p = genererCertificatPromotionPDF(["prenom"=>"Zoé","nom"=>"Test","callsign"=>"TEST29","grade"=>"Ascenso","heures"=>3,"date"=>0], "es"); echo substr(file_get_contents($p),0,4), filesize($p) > 1000 ? " ok" : " vide"; unlink($p);')
+check_eq "PR8 certificat en espagnol généré (PDF non vide)" "%PDF ok" "$r"
+
+# --- inscription : page rendue, puis mail admin habillé et mail de bienvenue dans la langue du site
+rm -f _mail_lot4/*.eml; marque29 $LI29
+r=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 15 -X POST "$BASE/pages/register.php?lang=en" --data-urlencode "callsign=SKY9929" --data-urlencode "prenom=Ana" --data-urlencode "nom=Bienvenue" \
+  --data-urlencode "email=bienvenue29@localhost.local" --data-urlencode "motdepasse=motdepasse29" --data-urlencode "motdepasse2=motdepasse29")
+check_eq "IN1 inscription : page 200" "200" "${r%% *}"
+attendre29 $LI29 "SUCCESS: Mail de bienvenue envoye - callsign: SKY9929 - langue: en"; check_eq "IN2 mail de bienvenue envoyé, tracé" "0" "$?"
+check_eq "IN3 langue du site enregistrée pour le pilote" "en" "$(sq "SELECT langue FROM PILOTES WHERE callsign='SKY9929'")"
+check_eq "IN4 objet en anglais" "Welcome to $VA29, SKY9929" "$(ml29 bienvenue29 sujet)"
+H=$(ml29 bienvenue29 html)
+LA29=$(sq "SELECT valeur FROM VARIABLES_CONFIG WHERE nom='lien_acars'")
+case "$LA29" in http*) ;; *) LA29="http://localhost:8080/$LA29" ;; esac
+check_in "IN5 étape 1 : lien de SimAddon (le même que la page d'accueil)" "href=\"$LA29\"" "$H"
+check_in "IN5b étape 2 : connexion au site" 'href="http://localhost:8080/login.php"' "$H"
+check_in "IN5c étape 3 : documentation du site" 'href="http://localhost:8080/pages/documentation.php"' "$H"
+check_in "IN5d étape 3 : wiki de SimAddon" 'href="https://github.com/Skall34/SimAddon/wiki"' "$H"
+check_in "IN6 mail admin habillé, contenu inchangé" "Callsign : SKY9929" "$(ml29 admin html)"
+check_in "IN6b bandeau NOUVEAU PILOTE" "NOUVEAU PILOTE" "$(ml29 admin html)"
+
+# --- mot de passe oublié : mail dans la langue du visiteur ; en cas d'échec, aucune erreur SMTP à l'écran
+sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+rm -f _mail_lot4/*.eml
+CJ29=$(mktemp)
+curl -s -c "$CJ29" -o /dev/null "$BASE/pages/forgot_password.php?lang=es"
+r=$(curl -s -b "$CJ29" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=pilote29@localhost.local")
+check_in "MP1 message de succès (espagnol)" "$(php29 'echo t_mail("forgot_success_mail", [], "es");')" "$r"
+check_eq "MP2 objet en espagnol" "$VA29 · Nueva contraseña" "$(ml29 pilote29 sujet)"
+check_in "MP2b lien de réinitialisation dans le bouton" 'http://localhost:8080/pages/reset_password.php?token=' "$(ml29 pilote29 html)"
+check_in "MP2c lien en clair dans la version texte" 'http://localhost:8080/pages/reset_password.php?token=' "$(ml29 pilote29 texte)"
+# SMTP arrêté : connexion refusée, 2 essais (une attente de 3 à 6 s), message sans détail technique
+docker rm -f simweb-smtp-lot4 >/dev/null 2>&1
+r=$(curl -s -b "$CJ29" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=pilote29@localhost.local")
+check_in "MP3 échec d'envoi : message clair" "Vuelva a intentarlo dentro de unos minutos." "$r"
+not_in "MP3b échec d'envoi : aucune erreur SMTP à l'écran" "SMTP" "$r"
+
+rm -rf _mail_lot4 _mk29; rm -f "$CJ29"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'; DELETE FROM password_resets WHERE email='pilote29@localhost.local'"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign IN ('TEST29','SKY9929')); DELETE FROM PILOTES WHERE callsign IN ('TEST29','SKY9929'); DELETE FROM GRADES WHERE id IN (99291,99292,99293)"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

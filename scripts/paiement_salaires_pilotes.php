@@ -44,7 +44,7 @@ logMsg('[SALAIRE] Début du script de paiement des salaires', __DIR__ . '/logs/p
 cron_prendre_verrou($pdo, 'paiement_salaires', __DIR__ . '/logs/paiement_salaires.log');
 $stmtDejaPaye = $pdo->prepare("SELECT COUNT(*) FROM SALAIRES WHERE id_pilote = ? AND date_de_paiement = ?");
 
-$stmtPilotes = $pdo->query("SELECT id, email, grade_id, prenom, nom, callsign FROM PILOTES WHERE actif = 1 AND email IS NOT NULL AND email != ''");
+$stmtPilotes = $pdo->query("SELECT id, email, grade_id, prenom, nom, callsign, langue FROM PILOTES WHERE actif = 1 AND email IS NOT NULL AND email != ''");
 $pilotes = $stmtPilotes->fetchAll(PDO::FETCH_ASSOC);
 
 // Trace du nombre de pilotes et de leur callsign
@@ -199,22 +199,37 @@ foreach ($pilotes as $index => $pilote) {
     
     // Log utile : mail envoyé ou erreur
     $to = $test_mode ? VA_ADMIN_EMAIL : $pilote['email'];
-    $subject = t('script_salary_subject');
-    $message = t('script_salary_greeting', ['firstname' => $pilote['prenom']]) . "\n\n";
-    $message .= t('script_salary_hours', ['hours' => number_format($heures_mois, 2)]) . "\n";
-    if ($prime_risque > 0) {
-        $message .= t('script_salary_prime_risque', ['count' => $nb_controles, 'amount' => number_format($prime_risque, 2) . "€"]) . "\n";
+    // Mail en HTML dans la langue du pilote (lot 4 des mails, 08/12/2026), version texte jointe
+    // Une erreur dans la mise en page du mail ne doit jamais arrêter la boucle (salaire déjà versé) : repli en texte simple
+    try {
+    $contenuSalaire = mailSalaireContenu([
+        'callsign' => $pilote['callsign'],
+        'prenom' => $pilote['prenom'],
+        'mois_ts' => strtotime($debut_mois),
+        'date_paiement' => $date_paiement,
+        'heures' => $heures_mois,
+        'taux_horaire' => $taux_horaire ?? 0,
+        'bonus_fret' => $bonus_fret,
+        'fret_kg' => $total_fret_kg,
+        'prime_risque' => $prime_risque,
+        'nb_controles' => $nb_controles,
+        'montant' => $montant,
+        'pdf' => ($pdfPath && file_exists($pdfPath)),
+    ], $pilote['langue'] ?? 'fr');
+    } catch (\Throwable $e) {
+        logMsg('[ERREUR] Mise en page du mail de salaire (' . $pilote['callsign'] . ') : ' . $e->getMessage() . ' ; envoi en texte simple', __DIR__ . '/logs/paiement_salaires.log');
+        $texteSalaire = 'Salaire versé : ' . number_format((float)$montant, 2, ',', ' ') . ' €';
+        $contenuSalaire = ['subject' => 'Votre salaire', 'html' => $texteSalaire, 'text' => $texteSalaire];
     }
-    $message .= t('script_salary_total', ['amount' => number_format($montant, 2) . "€"]) . "\n\n";
-    $message .= "Vous trouverez ci-joint votre fiche de paie détaillée.\n\n";
-    $message .= t('script_salary_thanks') . "\n" . t('script_salary_team');
-    
+    $subject = $contenuSalaire['subject'];
+    $message = $contenuSalaire['html'];
+
     try {
         if ($index === count($pilotes) - 1) {
             sleep(5);
         }
         // Préparer les options avec la pièce jointe
-        $mailOptions = [];
+        $mailOptions = ['altBody' => $contenuSalaire['text']];
         if ($pdfPath && file_exists($pdfPath)) {
             $mailOptions['attachments'] = [
                 [
@@ -280,7 +295,7 @@ if (!empty($recap)) {
     $body .= t('script_salary_recap_intro', ['max' => $maxLines]) . "\n" . implode("", $recap_limited) . "\n\n";
     $body .= t('script_salary_recap_total', ['total' => $total_salaires_str . " €"]) . "\n\n";
     $body .= t('script_salary_recap_signature');
-    $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
+    $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL, 10, ['habillage' => 'CRON · SALAIRES']);
     if (salaire_mail_ok($mailResult)) {
         logMsg("[TRACE] Mail recapitulatif des salaires envoye a " . VA_ADMIN_EMAIL, __DIR__ . '/logs/paiement_salaires.log');
     } else {
@@ -291,7 +306,7 @@ if (!empty($recap)) {
     $body = t('script_salary_recap_greeting') . "\n\n";
     $body .= t('script_salary_recap_none') . "\n\n";
     $body .= t('script_salary_recap_signature');
-    $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL);
+    $mailResult = sendSummaryMail($subject, $body, VA_ADMIN_EMAIL, 10, ['habillage' => 'CRON · SALAIRES']);
     if (salaire_mail_ok($mailResult)) {
         logMsg("[TRACE] Mail recapitulatif (aucun salaire) envoye a " . VA_ADMIN_EMAIL, __DIR__ . '/logs/paiement_salaires.log');
     } else {

@@ -71,7 +71,7 @@ try {
         $body .= "\n" . t('script_fret_mail_coherence') . " : " . ($coherent ? t('script_fret_mail_coherence_ok') : t('script_fret_mail_coherence_error'));
         $body .= "\n\n" . t('script_fret_mail_automatic');
         $to = VA_ADMIN_EMAIL;
-        $mailResult = sendSummaryMail($subject, $body, $to);
+        $mailResult = sendSummaryMail($subject, $body, $to, 10, ['habillage' => 'CRON · FRET']);
         if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
             logMsg("Mail recapitulatif envoye a $to", $logFile);
         } else {

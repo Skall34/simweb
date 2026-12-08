@@ -114,7 +114,7 @@ try {
         $body .= "\nMontant prélevé : {$assurance_fmt} €";
         $body .= "\n\nCeci est un message automatique.";
         $to = VA_ADMIN_EMAIL;
-        $mailResult = sendSummaryMail($subject, $body, $to);
+        $mailResult = sendSummaryMail($subject, $body, $to, 10, ['habillage' => 'CRON · ASSURANCE']);
         if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
             logMsg("Mail recapitulatif envoye a $to", $logFile);
         } else {

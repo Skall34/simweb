@@ -205,7 +205,7 @@ if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
     }
     $body .= "\n" . t('script_fret_mail_automatic');
     $to = VA_ADMIN_EMAIL;
-    $mailResult = sendSummaryMail($subject, $body, $to);
+    $mailResult = sendSummaryMail($subject, $body, $to, 10, ['habillage' => 'CRON · LOGS']);
     if ($mailResult === true || $mailResult === null || (is_array($mailResult) && !empty($mailResult['success']))) {
         logMsg("Mail recapitulatif envoye a $to", $logFile);
     } else {

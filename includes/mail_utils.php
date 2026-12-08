@@ -68,7 +68,18 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     
     // Extraire les pièces jointes si présentes
     $attachments = isset($options['attachments']) ? $options['attachments'] : [];
-    
+
+    // Habillage commun (lot 4, 08/12/2026) : mail pour l'admin mis dans le gabarit, contenu inchangé.
+    // 'habillage' => libellé du bandeau ; corps en texte (échappé) sauf 'corpsHtml' => true (corps construit en HTML
+    // par l'appelant, valeurs déjà échappées). La version texte reste le corps d'origine.
+    if (isset($options['habillage']) && (string)$options['habillage'] !== '') {
+        $habille = mailHabillageAdmin($subject, (string)$options['habillage'], $body, !empty($options['corpsHtml']));
+        $body = $habille['html'];
+        if (!isset($options['altBody']) || $options['altBody'] === '') {
+            $options['altBody'] = $habille['text'];
+        }
+    }
+
     $lastError = '';
     $delaySeconds = 3; // Delai initial entre les tentatives
     $retryLog = []; // Historique des tentatives pour logging
@@ -701,5 +712,285 @@ function mailVolRejeteAdminContenu(array $d) {
         . ($source !== '' ? "Source : $source\n" : '')
         . "\nCeci est un message automatique du site $compagnie.\n";
 
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+
+/*
+-------------------------------------------------------------
+ Lot 4 des mails (08/12/2026) : tous les mails dans le gabarit commun.
+ - mails pour l'admin : habillage seul, contenu inchangé (option 'habillage' de sendSummaryMail) ;
+ - salaire (présentation A), promotion (B, certificat PDF joint), bienvenue (A) : au pilote, dans sa langue, vouvoiement ;
+ - mot de passe oublié : dans la langue du visiteur.
+ Choix de JF du 08/12/2026 (aperçu _ia/apercu_mails_lot4.html, hors dépôt).
+-------------------------------------------------------------
+*/
+
+/**
+ * Habillage d'un mail pour l'admin (option 'habillage' de sendSummaryMail) : le corps tel quel dans le gabarit.
+ * Corps en texte (par défaut) : échappé, retours à la ligne gardés, et repris tel quel comme version texte. Un « < » dans
+ * un texte (nom saisi à l'inscription) reste du texte : jamais deviné comme du HTML.
+ * $estHtml : corps construit en HTML par le code appelant (valeurs déjà échappées) : inséré tel quel, version texte sans balises.
+ * Retour : ['html' => document complet, 'text' => version texte].
+ */
+function mailHabillageAdmin($titre, $bandeau, $corps, $estHtml = false) {
+    $corps = (string)$corps;
+    if ($estHtml) {
+        $contenu = $corps;
+        $texte = preg_replace('/<br\s*\/?>/i', "\n", $corps);
+        $texte = preg_replace('/<\/(p|div|h[1-6]|li|tr|ul|table|pre)>/i', "\n", $texte);
+        $texte = html_entity_decode(strip_tags($texte), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $texte = trim(preg_replace("/\n{3,}/", "\n\n", preg_replace("/[ \t]+\n/", "\n", $texte)));
+    } else {
+        $texte = str_replace("\r\n", "\n", $corps);
+        $contenu = nl2br(mailEchapper($texte), false);
+    }
+    $lignes = '<tr><td colspan="2" style="padding:16px 20px;font-size:14px;color:#222222;line-height:1.5;">' . $contenu . '</td></tr>';
+    $pied = mailEchapper('Message automatique du site ' . mailCompagnie() . '.');
+    return ['html' => mailGabarit('fr', $titre, $bandeau, $lignes, $pied), 'text' => $texte];
+}
+
+/** Pied des mails toujours envoyés (salaire, promotion), même quand le pilote a coupé les autres. $avant : HTML déjà échappé, facultatif. */
+function mailPiedPiloteToujours($lang, $avant = '') {
+    $e = 'mailEchapper';
+    return ($avant !== '' ? $avant . '<br>' : '')
+        . $e(t_mail('mail_pilote_footer_auto', ['compagnie' => mailCompagnie()], $lang))
+        . '<br>' . $e(t_mail('mail_pilote_always_hint', [], $lang));
+}
+
+/** Grand libellé centré (montant du salaire, nouveau grade, indicatif) : petit titre, valeur, précision. Textes bruts. */
+function mailLigneGrand($label, $valeur, $sous = '') {
+    $e = 'mailEchapper';
+    return '<tr><td colspan="2" align="center" style="padding:18px 20px 6px;">'
+        . '<div style="color:#888888;font-size:12px;letter-spacing:1px;">' . $e($label) . '</div>'
+        . '<div style="font-size:36px;font-weight:bold;color:#1a3552;">' . $e($valeur) . '</div>'
+        . ($sous !== '' ? '<div style="color:#555555;font-size:12px;">' . $e($sous) . '</div>' : '')
+        . '</td></tr>';
+}
+
+/** Tampon seul sur sa ligne (SALAIRE VERSÉ). */
+function mailLigneTampon($texte, $couleur) {
+    return '<tr><td colspan="2" style="padding:4px 20px 14px;"><span style="display:inline-block;border:2px solid ' . $couleur . ';color:' . $couleur
+        . ';padding:3px 10px;border-radius:4px;font-size:12px;font-weight:bold;letter-spacing:2px;">' . mailEchapper($texte) . '</span></td></tr>';
+}
+
+/** Mois et année dans la langue : « novembre 2026 ». $ts : un instant du mois. */
+function mailMoisAnnee($ts, $lang) {
+    $mois = explode(',', t_mail('mail_months', [], $lang));
+    $n = (int)date('n', $ts);
+    return (count($mois) === 12 ? trim($mois[$n - 1]) : date('m', $ts)) . ' ' . date('Y', $ts);
+}
+
+/**
+ * Mail « Salaire versé » au pilote, dans sa langue (présentation A : trois chiffres côte à côte, total en dernier).
+ * Champs de $d : callsign, prenom, mois_ts (un instant du mois payé), date_paiement (AAAA-MM-JJ), heures, taux_horaire,
+ * bonus_fret, fret_kg, prime_risque, nb_controles, montant, pdf (fiche de paie jointe : bool).
+ * Toujours envoyé (salaire jamais coupé par la case de « Mon Compte », décision de JF du 06/12/2026).
+ */
+function mailSalaireContenu(array $d, $lang) {
+    require_once __DIR__ . '/../lang.php'; // voir mailReservationPiloteContenu()
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $mois = mailMoisAnnee((int)($d['mois_ts'] ?? time()), $lang);
+    $verse = date($lang === 'en' ? 'm/d/Y' : 'd/m/Y', strtotime((string)($d['date_paiement'] ?? 'now')));
+    $m2 = function ($n) use ($lang) {
+        $symbole = defined('VA_CURRENCY_SYMBOL') ? VA_CURRENCY_SYMBOL : '€';
+        $v = mailNombre($n, 2, $lang);
+        return (defined('VA_CURRENCY_POSITION') && VA_CURRENCY_POSITION === 'before') ? $symbole . $v : $v . "\u{00A0}" . $symbole;
+    };
+    $heures = mailDuree($d['heures'] ?? 0, $lang);
+    $taux = $tr('mail_salary_rate', ['taux' => $m2($d['taux_horaire'] ?? 0)]);
+    $fret = mailNombre($d['fret_kg'] ?? 0, 0, $lang) . "\u{00A0}kg";
+    $prime = (float)($d['prime_risque'] ?? 0);
+    $nbCtrl = (int)($d['nb_controles'] ?? 0);
+    $total = $m2($d['montant'] ?? 0);
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_salary_pilot_subject', ['compagnie' => $compagnie, 'mois' => $mois]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_salary_pilot_intro', ['mois' => $mois, 'date' => $verse]);
+    $merci = $tr('mail_salary_pilot_thanks', ['compagnie' => $compagnie]);
+
+    $colonnes = [
+        ['label' => $tr('mail_lbl_flight_hours'), 'valeur' => $e($heures), 'sous' => $taux],
+        ['label' => $tr('mail_lbl_freight_bonus'), 'valeur' => $e($m2($d['bonus_fret'] ?? 0)), 'sous' => $fret],
+    ];
+    if ($prime > 0) {
+        $colonnes[] = ['label' => $tr('mail_lbl_risk_bonus'), 'valeur' => $e($m2($prime)), 'sous' => $tr('mail_salary_checks', ['n' => $nbCtrl])];
+    }
+    $colonnes[] = ['label' => $tr('mail_lbl_total'), 'valeur' => $e($total)];
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneTampon($tr('mail_salary_stamp'), '#2e7d32')
+        . mailLigneColonnes($colonnes)
+        . mailLigneTexte($e($merci)) . '<tr><td colspan="2" style="height:16px;"></td></tr>';
+    $pj = !empty($d['pdf']) ? $e($tr('mail_salary_attachment')) : '';
+    $html = mailGabarit($lang, $subject, $tr('mail_salary_banner', ['callsign' => $callsign]), $lignes, mailPiedPiloteToujours($lang, $pj));
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_lbl_flight_hours_text') . " $heures ($taux)\n"
+        . $tr('mail_lbl_freight_bonus_text') . ' ' . $m2($d['bonus_fret'] ?? 0) . " ($fret)\n"
+        . ($prime > 0 ? $tr('mail_lbl_risk_bonus_text') . ' ' . $m2($prime) . ' (' . $tr('mail_salary_checks', ['n' => $nbCtrl]) . ")\n" : '')
+        . $tr('mail_lbl_total_text') . " $total\n\n"
+        . $merci . "\n\n"
+        . (!empty($d['pdf']) ? $tr('mail_salary_attachment') . "\n" : '')
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n"
+        . $tr('mail_pilote_always_hint') . "\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Mail « Promotion » au pilote, dans sa langue (présentation B : nouveau grade en grand, barre vers le grade suivant),
+ * certificat de promotion en PDF joint (genererCertificatPromotionPDF()).
+ * Champs de $d : callsign, prenom, grade, heures (total), date (horodatage), progression (même forme que progressionGrade()
+ * ou null), certificat (PDF joint : bool). Toujours envoyé (promotion jamais coupée, décision de JF du 06/12/2026).
+ */
+function mailPromotionContenu(array $d, $lang) {
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $grade = (string)($d['grade'] ?? '');
+    $heures = mailDuree($d['heures'] ?? 0, $lang);
+    $date = date($lang === 'en' ? 'm/d/Y' : 'd/m/Y', (int)($d['date'] ?? time()));
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_promo_subject', ['compagnie' => $compagnie, 'grade' => $grade]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_promo_intro');
+    $sous = $tr('mail_promo_since', ['date' => $date, 'heures' => $heures]);
+    $prog = !empty($d['progression']) ? mailProgressionGrade($d['progression'], $lang) : null;
+    $suite = $tr('mail_promo_keep_flying');
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneGrand($tr('mail_promo_new_grade'), $grade, $sous)
+        . '<tr><td colspan="2" style="height:10px;"></td></tr>'
+        . ($prog ? $prog['html'] : '')
+        . mailLigneTexte($e($suite)) . '<tr><td colspan="2" style="height:16px;"></td></tr>';
+    $pj = !empty($d['certificat']) ? $e($tr('mail_promo_attachment')) : '';
+    $html = mailGabarit($lang, $subject, $tr('mail_promo_banner', ['callsign' => $callsign]), $lignes, mailPiedPiloteToujours($lang, $pj));
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_promo_new_grade_text') . " $grade ($sous)\n"
+        . ($prog ? "\n" . $prog['text'] . "\n" : '')
+        . "\n" . $suite . "\n\n"
+        . (!empty($d['certificat']) ? $tr('mail_promo_attachment') . "\n" : '')
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n"
+        . $tr('mail_pilote_always_hint') . "\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/** Adresse complète d'une page du site (VA_BASE_URL + chemin). Sans VA_BASE_URL : le chemin seul. */
+function mailUrlSite($chemin) {
+    $base = defined('VA_BASE_URL') ? rtrim((string)VA_BASE_URL, '/') : '';
+    return $base . '/' . ltrim($chemin, '/');
+}
+
+/**
+ * Lien de téléchargement de SimAddon : le même que la page d'accueil du site (VARIABLES_CONFIG.lien_acars),
+ * rendu absolu s'il est relatif ; page des versions sur GitHub si la variable manque.
+ */
+function mailLienSimAddon($pdo) {
+    $lien = '';
+    try {
+        $st = $pdo->prepare("SELECT valeur FROM VARIABLES_CONFIG WHERE nom = 'lien_acars'");
+        $st->execute();
+        $lien = trim((string)$st->fetchColumn());
+    } catch (\Throwable $e) {
+        $lien = '';
+    }
+    if ($lien === '') {
+        return 'https://github.com/Skall34/SimAddon/releases';
+    }
+    return preg_match('#^https?://#i', $lien) ? $lien : mailUrlSite($lien);
+}
+
+/** Lien en ligne dans un mail : texte et adresse échappés, adresse http(s) seulement. */
+function mailLien($url, $texte) {
+    $url = preg_match('#^https?://#i', (string)$url) ? (string)$url : '#';
+    return '<a href="' . mailEchapper($url) . '" style="color:#004080;font-weight:bold;">' . mailEchapper($texte) . '</a>';
+}
+
+/**
+ * Mail « Bienvenue » au pilote qui vient de s'inscrire, dans la langue du site au moment de l'inscription
+ * (présentation A : indicatif en grand, trois étapes avec leurs liens, bouton vers le site).
+ * Champs de $d : callsign, prenom, lien_simaddon (mailLienSimAddon()).
+ */
+function mailBienvenueContenu(array $d, $lang) {
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)($d['prenom'] ?? ''));
+    $callsign = (string)($d['callsign'] ?? '');
+    $simaddon = (string)($d['lien_simaddon'] ?? 'https://github.com/Skall34/SimAddon/releases');
+    $login = mailUrlSite('login.php');
+    $doc = mailUrlSite('pages/documentation.php');
+    $wiki = 'https://github.com/Skall34/SimAddon/wiki';
+
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_welcome_subject', ['compagnie' => $compagnie, 'callsign' => $callsign]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_welcome_intro');
+    $etapes = [
+        '<b>' . $e($tr('mail_welcome_step1')) . '</b><br>' . mailLien($simaddon, $tr('mail_welcome_step1_link')),
+        '<b>' . $e($tr('mail_welcome_step2')) . '</b><br>' . mailLien($login, $tr('mail_welcome_step2_link')),
+        '<b>' . $e($tr('mail_welcome_step3')) . '</b><br>' . mailLien($doc, $tr('mail_welcome_step3_doc')) . ' · ' . mailLien($wiki, $tr('mail_welcome_step3_wiki')),
+    ];
+    $li = '';
+    foreach ($etapes as $i => $h) {
+        $li .= '<tr><td valign="top" style="padding:5px 10px 5px 0;"><span style="display:inline-block;width:22px;height:22px;line-height:22px;border-radius:11px;background:#478ED4;color:#ffffff;text-align:center;font-size:12px;font-weight:bold;">'
+            . ($i + 1) . '</span></td><td style="padding:5px 0;font-size:14px;color:#222222;line-height:1.5;">' . $h . '</td></tr>';
+    }
+    $bouton = '<tr><td colspan="2" style="padding:6px 20px 18px;"><a href="' . $e($login) . '" style="display:inline-block;background:#004080;color:#ffffff;text-decoration:none;padding:9px 18px;border-radius:6px;font-size:14px;font-weight:bold;">'
+        . $e($tr('mail_welcome_button')) . '</a></td></tr>';
+
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneGrand($tr('mail_welcome_callsign'), $callsign, $tr('mail_welcome_callsign_hint'))
+        . '<tr><td colspan="2" style="padding:12px 20px;"><table role="presentation" cellpadding="0" cellspacing="0">' . $li . '</table></td></tr>'
+        . $bouton;
+    $pied = $e($tr('mail_welcome_footer', ['compagnie' => $compagnie]));
+    $html = mailGabarit($lang, $subject, $tr('mail_welcome_banner', ['callsign' => $callsign]), $lignes, $pied);
+
+    $text = $bonjour . "\n\n" . $intro . "\n\n"
+        . $tr('mail_welcome_callsign_text') . " $callsign\n\n"
+        . '1. ' . $tr('mail_welcome_step1') . "\n   $simaddon\n"
+        . '2. ' . $tr('mail_welcome_step2') . "\n   $login\n"
+        . '3. ' . $tr('mail_welcome_step3') . "\n   $doc\n   $wiki\n\n"
+        . $tr('mail_welcome_footer', ['compagnie' => $compagnie]) . "\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Mail « Mot de passe oublié », dans la langue du visiteur : bouton vers la page de réinitialisation, lien en clair dessous.
+ * Retour : ['subject', 'html', 'text'].
+ */
+function mailMotDePasseContenu($lien, $lang) {
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_reset_subject', ['compagnie' => $compagnie]));
+    $intro = $tr('mail_reset_intro');
+    $expire = $tr('mail_reset_expiry');
+    $ignorer = $tr('mail_reset_ignore');
+    $lignes = mailLigneTexte($e($tr('mail_pilote_hello_anon')) . '<br>' . $e($intro))
+        . '<tr><td colspan="2" style="padding:14px 20px 6px;"><a href="' . $e($lien) . '" style="display:inline-block;background:#004080;color:#ffffff;text-decoration:none;padding:9px 18px;border-radius:6px;font-size:14px;font-weight:bold;">'
+        . $e($tr('mail_reset_button')) . '</a></td></tr>'
+        . '<tr><td colspan="2" style="padding:6px 20px 0;font-size:12px;color:#555555;word-break:break-all;">' . $e($lien) . '</td></tr>'
+        . mailLigneTexte($e($expire) . '<br>' . $e($ignorer)) . '<tr><td colspan="2" style="height:16px;"></td></tr>';
+    $pied = $e($tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]));
+    $html = mailGabarit($lang, $subject, $tr('mail_reset_banner'), $lignes, $pied);
+    $text = $tr('mail_pilote_hello_anon') . "\n\n" . $intro . "\n" . $lien . "\n\n" . $expire . "\n" . $ignorer . "\n\n"
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n";
     return ['subject' => $subject, 'html' => $html, 'text' => $text];
 }

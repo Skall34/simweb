@@ -83,6 +83,7 @@ try {
         'maxTotalWaitSeconds' => 600, // CRON : aucun client ne patiente
         'jitterSeconds' => 3,
         'enableLock' => true,
+        'habillage' => 'CRON · RÉSERVATIONS',
     ]);
     if (is_array($mailResult)) {
         // Nouveau format avec retry log
