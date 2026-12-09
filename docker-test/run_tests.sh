@@ -803,6 +803,9 @@ check_eq "CSS3 styles.css en CRLF uniquement" "$(wc -l < ../css/styles.css | tr 
 echo "== 19. Déconnexion du site : le jeton SimAddon est conservé (régression du 01/12/2026) =="
 # Scénario réel (incident du 01/12/2026) : connexion depuis SimAddon (login.php avec token), déconnexion sur le site, puis envoi du vol
 sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
+# Mails de vol de TSTPW1 coupés : sans SMTP ici, le mail du vol L4 est réessayé en arrière-plan (~30 s) et tombait
+# dans le faux SMTP de la section 23 quand le hook saute les sections 20 à 22 (H4, H7, H10b en KO, 09/12/2026).
+sq "UPDATE PILOTES SET mails_actifs=0 WHERE id=$PW1"
 CL=$(mktemp)
 curl -s -c "$CL" -b "$CL" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTPW1" --data-urlencode "password=nouveaupw" --data-urlencode "token=tok-logout-1" --data-urlencode "redirect=http://127.0.0.1:5123/simaddon-callback/?token=tok-logout-1"
 check_eq "L1 connexion depuis SimAddon : jeton enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-logout-1'")"
