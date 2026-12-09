@@ -58,34 +58,31 @@ if (!empty($_SESSION['langue_a_enregistrer'])) {
     register_shutdown_function('langue_pilote_enregistrer');
 }
 
+/**
+ * Remplace en une seule passe (strtr, 09/12/2026) les paramètres :param et {param}, puis {VA_NAME},
+ * {VA_CONTACT_EMAIL}, {VA_ADMIN_EMAIL}, {year}, {YEAR}. Avant, des str_replace successifs remplaçaient aussi
+ * ce qu'une valeur déjà insérée contenait (un prénom « {VA_NAME} » devenait le nom de la compagnie).
+ */
+function lang_remplacer($text, $params = []) {
+    $map = [];
+    foreach ($params as $param => $value) {
+        $map[':' . $param] = (string)$value;
+        $map['{' . $param . '}'] = (string)$value;
+    }
+    foreach (['VA_NAME', 'VA_CONTACT_EMAIL', 'VA_ADMIN_EMAIL'] as $c) {
+        if (defined($c) && !isset($map['{' . $c . '}'])) {
+            $map['{' . $c . '}'] = (string)constant($c);
+        }
+    }
+    $map += ['{year}' => date('Y'), '{YEAR}' => date('Y')];
+    return strtr((string)$text, $map);
+}
+
 function t($key, $params = []) {
     global $LANG;
     $text = $LANG[$key] ?? $key;
     
-    // Replace placeholders like :param with values from $params array
-    foreach ($params as $param => $value) {
-        $text = str_replace(':' . $param, $value, $text);
-    }
-    // Also support placeholders with braces {param}
-    foreach ($params as $param => $value) {
-        $text = str_replace('{' . $param . '}', $value, $text);
-    }
-    
-    // Replace {VA_NAME}, {VA_CONTACT_EMAIL}, etc. with config values
-    if (defined('VA_NAME')) {
-        $text = str_replace('{VA_NAME}', VA_NAME, $text);
-    }
-    if (defined('VA_CONTACT_EMAIL')) {
-        $text = str_replace('{VA_CONTACT_EMAIL}', VA_CONTACT_EMAIL, $text);
-    }
-    if (defined('VA_ADMIN_EMAIL')) {
-        $text = str_replace('{VA_ADMIN_EMAIL}', VA_ADMIN_EMAIL, $text);
-    }
-    // Auto-replace common dynamic placeholders
-    // {year} : current year
-    $text = str_replace('{year}', date('Y'), $text);
-    $text = str_replace('{YEAR}', date('Y'), $text);
-    
+    $text = lang_remplacer($text, $params);
     return $text;
 }
 
@@ -118,28 +115,6 @@ function t_mail($key, $params = [], $lang = null) {
     
     $text = $LANG_TEMP[$key] ?? $key;
     
-    // Replace placeholders like :param with values from $params array
-    foreach ($params as $param => $value) {
-        $text = str_replace(':' . $param, $value, $text);
-    }
-    // Also support placeholders with braces {param}
-    foreach ($params as $param => $value) {
-        $text = str_replace('{' . $param . '}', $value, $text);
-    }
-    
-    // Replace {VA_NAME}, {VA_CONTACT_EMAIL}, etc. with config values
-    if (defined('VA_NAME')) {
-        $text = str_replace('{VA_NAME}', VA_NAME, $text);
-    }
-    if (defined('VA_CONTACT_EMAIL')) {
-        $text = str_replace('{VA_CONTACT_EMAIL}', VA_CONTACT_EMAIL, $text);
-    }
-    if (defined('VA_ADMIN_EMAIL')) {
-        $text = str_replace('{VA_ADMIN_EMAIL}', VA_ADMIN_EMAIL, $text);
-    }
-    // Auto-replace common dynamic placeholders
-    $text = str_replace('{year}', date('Y'), $text);
-    $text = str_replace('{YEAR}', date('Y'), $text);
-    
+    $text = lang_remplacer($text, $params);
     return $text;
 }

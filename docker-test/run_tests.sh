@@ -1943,6 +1943,18 @@ check_in "AN2 motif en tableau : page affichée" "HTTP200" "$r"; not_in "AN2b mo
 check_eq "AN3 aucun vol annulé" "$NV34" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE annule=1")"
 rm -f "$CJ34"
 
+echo "== 35. Traductions : paramètres remplacés en une seule passe (strtr, 09/12/2026) =="
+# php35 '<code>' : config et langues chargées
+php35(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/lang.php"; '"$1" 2>&1; }
+VA35=$(php35 'echo VA_NAME;')
+r=$(php35 'echo t_mail("password_too_short", ["min" => "{VA_NAME}"], "fr");')
+check_eq "TR1 une valeur insérée n'est pas remplacée à nouveau ({VA_NAME} gardé tel quel)" "Le mot de passe doit contenir au moins {VA_NAME} caractères." "$r"
+r=$(php35 'echo t_mail("password_too_short", ["min" => 8], "en");')
+check_in "TR2 paramètre numérique remplacé (anglais)" " 8 " "$r"
+not_in "TR2b plus de {min} dans le texte" "{min}" "$r"
+r=$(php35 'echo lang_remplacer(":n / :nom / {VA_NAME} / {year}", ["n" => "A", "nom" => "B"]);')
+check_eq "TR3 :nom n'est pas coupé par :n ; constantes et année remplacées" "A / B / $VA35 / $(date +%Y)" "$r"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]
