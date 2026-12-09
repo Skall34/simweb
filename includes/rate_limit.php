@@ -11,10 +11,11 @@
  * @param string $action Type d'action ('login', 'forgot_password', etc.)
  * @param int $maxAttempts Nombre maximum de tentatives autorisées
  * @param int $windowSeconds Fenêtre de temps en secondes
+ * @param string|null $cle Clé du compteur à la place de l'IP (ex. '*' : un seul compteur pour tout le site, 09/12/2026)
  * @return array ['allowed' => bool, 'remaining' => int, 'reset_at' => string]
  */
-function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300) {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300, $cle = null) {
+    $ip = $cle ?? ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $now = time();
     
     // Nettoyer les anciennes entrées (plus vieilles que 24h)
@@ -25,7 +26,9 @@ function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300) {
     }
     
     // Récupérer l'entrée actuelle
-    $stmt = $pdo->prepare("SELECT * FROM rate_limits WHERE ip = ? AND action = ?");
+    // Durée écoulée calculée par la base (09/12/2026) : first_attempt est écrit par NOW() de MySQL,
+    // le relire avec l'heure de PHP décale la fenêtre si les deux fuseaux diffèrent (cas du Docker local)
+    $stmt = $pdo->prepare("SELECT *, TIMESTAMPDIFF(SECOND, first_attempt, NOW()) AS ecoule FROM rate_limits WHERE ip = ? AND action = ?");
     $stmt->execute([$ip, $action]);
     $record = $stmt->fetch(PDO::FETCH_ASSOC);
     
@@ -41,8 +44,8 @@ function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300) {
         ];
     }
     
-    $firstAttempt = strtotime($record['first_attempt']);
-    $timeSinceFirst = $now - $firstAttempt;
+    $timeSinceFirst = (int)$record['ecoule'];
+    $firstAttempt = $now - $timeSinceFirst;
     
     // Si la fenêtre est expirée, réinitialiser
     if ($timeSinceFirst > $windowSeconds) {

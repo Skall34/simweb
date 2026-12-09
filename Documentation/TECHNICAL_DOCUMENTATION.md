@@ -558,7 +558,7 @@ if ($_SESSION['niveau_admin'] < 1) {
 ```
 login.php (formulaire)
     ↓ POST
-    ├─ Rate limiting (5 tentatives/15min via rate_limits)
+    ├─ Rate limiting (5 tentatives/5 min par IP via rate_limits, compteur effacé après une connexion réussie)
     ├─ SELECT * FROM PILOTES WHERE callsign = ? AND actif = 1
     ├─ password_verify($input, $hash_bdd)
     ├─ Si OK: Création session
@@ -1001,14 +1001,19 @@ if ($_POST['csrf_token'] !== $_SESSION['csrf_token']) {
 **Table :** `rate_limits`
 
 ```php
-function checkRateLimit($identifier, $max_attempts = 5, $window_minutes = 15) {
-    // SELECT attempts FROM rate_limits WHERE identifier = ? AND created_at > NOW() - INTERVAL ? MINUTE
-    // Si > max_attempts : bloquer
-    // Sinon : incrementer
+// includes/rate_limit.php
+function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300, $cle = null) {
+    // Un compteur par (IP, action), ou par (clé, action) si $cle est donnée ('*' : un seul compteur pour tout le site)
+    // Fenêtre fixe à partir du premier essai ; durée écoulée calculée par MySQL (TIMESTAMPDIFF avec NOW()),
+    // jamais par l'heure de PHP (fuseaux différents possibles)
+    // Renvoie ['allowed' => bool, 'remaining' => int, 'reset_at' => string, 'wait_seconds' => int si refusé]
 }
 ```
 
-**Usage :** Login (5 tentatives/15 min), API (100 req/min)
+**Usage :**
+- Connexion (`login.php`) : 5 envois / 5 min par IP, compteur effacé après une connexion réussie (`resetRateLimit`)
+- Mot de passe oublié (`pages/forgot_password.php`) : 3 demandes / 5 min par IP
+- Inscription (`pages/register.php`, 09/12/2026) : 5 envois du formulaire / heure par IP (essais ratés compris), puis 10 inscriptions réussies / heure pour tout le site (clé `'*'`, action `register_global`). Chaque inscription envoie 2 mails (admin et bienvenue) et la boîte OVH plafonne à 200 mails/heure. Refus tracés dans `scripts/logs/inscriptions.log` (« Inscription refusee : ... »).
 
 ### Permissions Fichiers
 

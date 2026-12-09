@@ -531,6 +531,8 @@ return [
     'register_error_callsign_used' => 'Este indicativo ya está en uso, por favor elija otro.',
     'register_error_email_used' => 'Ya existe una cuenta con este email.',
     'register_error_insert' => 'Error durante el registro, por favor inténtelo de nuevo.',
+    'register_error_rate_limit' => 'Demasiados intentos de registro. Inténtelo de nuevo en :minutes minuto(s).',
+    'register_error_closed' => 'El registro está suspendido temporalmente. Inténtelo de nuevo en :minutes minuto(s).',
     'register_success' => '¡Registro completado con éxito!',
     'register_success_login' => 'Ya puede conectarse con su indicativo',
     'register_callsign' => 'Indicativo:',

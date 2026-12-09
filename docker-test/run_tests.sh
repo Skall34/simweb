@@ -65,6 +65,8 @@ sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_resta
 sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) VALUES (NULL,'F-TEST6','LFPG','LFPG',0,100,100,0,0,0,1)"
 sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST01')"
+# Limites d'inscription (09/12/2026) : les sections 18 et 29 s'inscrivent depuis la même IP, compteurs remis à zéro
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
 ICAOS=$(sq "SELECT GROUP_CONCAT(ident) FROM (SELECT ident FROM AEROPORTS ORDER BY (ident IN ('LFPG','LFLL','LFBO','LFMN')) DESC, ident LIMIT 4) x")
 IFS=',' read -ra A <<< "$ICAOS"; DEP1=${A[0]}; ARR1=${A[1]}; DEP2=${A[2]}; ARR2=${A[3]}
 echo "   aéroports de test: $DEP1 $ARR1 $DEP2 $ARR2"
@@ -1732,6 +1734,81 @@ not_in "MP3b échec d'envoi : aucune erreur SMTP à l'écran" "SMTP" "$r"
 rm -rf _mail_lot4 _mk29; rm -f "$CJ29"
 sq "DELETE FROM rate_limits WHERE action='forgot_password'; DELETE FROM password_resets WHERE email='pilote29@localhost.local'"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign IN ('TEST29','SKY9929')); DELETE FROM PILOTES WHERE callsign IN ('TEST29','SKY9929'); DELETE FROM GRADES WHERE id IN (99291,99292,99293)"
+
+echo "== 30. Inscriptions limitées : 5 envois par heure et par IP, 10 inscriptions par heure pour le site (09/12/2026) =="
+LI30=../scripts/logs/inscriptions.log
+# ins30 <email> <mot de passe> [langue] : envoie le formulaire d'inscription, rend la page
+ins30(){ curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=${3:-fr}" --data-urlencode "callsign=" --data-urlencode "prenom=Lim" --data-urlencode "nom=Trente" \
+  --data-urlencode "email=$1" --data-urlencode "motdepasse=$2" --data-urlencode "motdepasse2=$2"; }
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'lim30%@example.invalid'"
+# --- par IP : 5 envois ratés, le 6e (valide) est refusé sans créer de compte
+n=0; for i in 1 2 3 4 5; do ins30 "lim30a@example.invalid" "court" | grep -qF "au moins 8 caractères" && n=$((n+1)); done
+check_eq "RL1 5 premiers envois traités normalement (mot de passe court)" "5" "$n"
+r=$(ins30 "lim30b@example.invalid" "motdepasse30")
+check_in "RL2 6e envoi dans l'heure refusé (apostrophe échappée)" "Trop de tentatives d&#039;inscription. Réessayez dans 60 minute(s)." "$r"
+check_eq "RL2b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='lim30b@example.invalid'")"
+check_in "RL2c refus tracé" "Inscription refusee : trop de tentatives (5 par heure)" "$(tail -n 5 $LI30 2>/dev/null)"
+check_in "RL2d message en anglais" "Too many registration attempts." "$(ins30 "lim30b@example.invalid" "motdepasse30" en)"
+check_in "RL2e message en espagnol" "Demasiados intentos de registro." "$(ins30 "lim30b@example.invalid" "motdepasse30" es)"
+# --- plafond du site : 10 inscriptions déjà faites dans l'heure, depuis d'autres IP
+sq "DELETE FROM rate_limits WHERE action='register'; INSERT INTO rate_limits (ip,action,attempts,first_attempt,last_attempt) VALUES ('*','register_global',10,NOW(),NOW())"
+r=$(ins30 "lim30c@example.invalid" "motdepasse30")
+check_in "RL3 plafond du site atteint : inscription refusée" "Les inscriptions sont momentanément suspendues." "$r"
+check_eq "RL3b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='lim30c@example.invalid'")"
+check_in "RL3c refus tracé" "Inscription refusee : plafond du site atteint (10 par heure)" "$(tail -n 5 $LI30 2>/dev/null)"
+r=$(ins30 "lim30c@example.invalid" "court")
+check_in "RL3d formulaire invalide : erreur du formulaire, pas le plafond" "au moins 8 caractères" "$r"
+# --- une heure plus tard : les deux compteurs repartent, l'inscription passe
+sq "UPDATE rate_limits SET first_attempt = NOW() - INTERVAL 61 MINUTE WHERE action IN ('register','register_global')"
+r=$(ins30 "lim30d@example.invalid" "motdepasse30")
+check_in "RL4 une heure plus tard : inscription acceptée" "Inscription enregistrée avec succès !" "$r"
+check_eq "RL4b compte créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='lim30d@example.invalid'")"
+check_eq "RL4c plafond du site : 1 inscription comptée" "1" "$(sq "SELECT attempts FROM rate_limits WHERE ip='*' AND action='register_global'")"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'lim30%@example.invalid'"
+# --- même limiteur pour la connexion (5 en 5 min) et « mot de passe oublié » (3 en 5 min) : durée lue par la base,
+# la fenêtre ne dépend plus du fuseau de PHP (Docker : PHP en Europe/Paris, MariaDB en UTC ; la limite ne jouait jamais)
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password')"
+for i in 1 2 3 4 5; do curl -s -o /dev/null -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=TEST01" --data-urlencode "password=mauvais30"; done
+r=$(curl -s -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")
+check_in "RL5 connexion : 6e essai en 5 min refusé, même avec le bon mot de passe" "Trop de tentatives. Réessayez dans 5 minute(s)." "$r"
+sq "UPDATE rate_limits SET first_attempt = NOW() - INTERVAL 6 MINUTE WHERE action='login'"
+check_eq "RL5b connexion : 5 min plus tard, acceptée (redirection)" "302" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")"
+check_eq "RL5c connexion réussie : compteur effacé" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
+for i in 1 2 3; do curl -s -o /dev/null -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu30@example.invalid"; done
+check_in "RL6 mot de passe oublié : 4e demande en 5 min refusée" "Trop de tentatives. Réessayez dans 5 minute(s)." "$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu30@example.invalid")"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password')"
+
+echo "== 31. Parcours réels avec le limiteur (testeur, 09/12/2026) : essais ratés puis réussite =="
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','register','register_global'); DELETE FROM simaddon_tokens WHERE token='tok-rl31'; DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
+# P2 : connexion SimAddon (token + redirect 127.0.0.1), 2 saisies ratées puis la bonne
+CJ31=$(mktemp); RD31="http://127.0.0.1:54321/simaddon-callback/?token=tok-rl31"
+for i in 1 2; do curl -s -b "$CJ31" -c "$CJ31" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=faux31" --data-urlencode "token=tok-rl31" --data-urlencode "redirect=$RD31"; done
+check_eq "RP1a 2 essais ratés : compteur login = 2" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='login'")"
+LOC31=$(MSYS_NO_PATHCONV=1 curl -s -b "$CJ31" -c "$CJ31" -o /dev/null -w '%{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw" --data-urlencode "token=tok-rl31" --data-urlencode "redirect=$RD31")
+check_eq "RP1b bonne saisie : redirection vers SimAddon" "$RD31" "$LOC31"
+check_eq "RP1c jeton enregistré dans simaddon_tokens" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-rl31'")"
+check_eq "RP1d compteur login effacé" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
+check_eq "RP1e LED SimAddon : session valide" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/api_check_session.php?token=tok-rl31")"
+rm -f "$CJ31"; sq "DELETE FROM simaddon_tokens WHERE token='tok-rl31'"
+# W1 : 4 essais ratés puis le bon mot de passe (5e envoi = dernier autorisé)
+for i in 1 2 3 4; do curl -s -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=faux31"; done
+check_eq "RP2 4 ratés puis le bon mot de passe : accepté (302)" "302" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")"
+check_eq "RP2b compteur effacé" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
+# W4 : 2 demandes de mot de passe oublié à la suite
+for i in 1 2; do r=$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu31@example.invalid"); not_in "RP3.$i demande $i : pas de limite" "Trop de tentatives" "$r"; done
+check_eq "RP3c compteur forgot_password = 2" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='forgot_password'")"
+# W5 : callsign pris refusé, puis corrigé
+sq "INSERT INTO PILOTES (callsign,password,prenom,nom,email,admin,grade_id,revenus,actif) VALUES ('SKY9931','x','Pris','Trente1','rl31pris@example.invalid',0,1,0,1)"
+r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "callsign=SKY9931" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
+check_in "RP4a callsign pris : refusé" "déjà" "$r"
+not_in "RP4a2 pas de succès" "Inscription enregistrée avec succès" "$r"
+check_eq "RP4a3 refus du callsign : plafond du site non compté" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='register_global'")"
+r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "callsign=" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
+check_in "RP4b formulaire corrigé : inscription acceptée" "Inscription enregistrée avec succès" "$r"
+check_eq "RP4c compte créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='rl31ok@example.invalid'")"
+check_eq "RP4d compteur register (IP) : 2 envois (refusé + réussi)" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='register' AND ip<>'*'")"
+check_eq "RP4e compteur register_global : 1 inscription" "1" "$(sq "SELECT attempts FROM rate_limits WHERE action='register_global' AND ip='*'")"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

@@ -529,6 +529,8 @@ return [
     'register_error_callsign_used' => 'Ce callsign est déjà utilisé, merci d\'en choisir un autre.',
     'register_error_email_used' => 'Un compte avec cet email existe déjà.',
     'register_error_insert' => 'Erreur lors de l\'inscription, veuillez réessayer.',
+    'register_error_rate_limit' => 'Trop de tentatives d\'inscription. Réessayez dans :minutes minute(s).',
+    'register_error_closed' => 'Les inscriptions sont momentanément suspendues. Réessayez dans :minutes minute(s).',
     'register_success' => 'Inscription enregistrée avec succès !',
     'register_success_login' => 'Vous pouvez vous connecter dès maintenant avec votre callsign',
     'register_callsign' => 'Callsign :',

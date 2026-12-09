@@ -531,6 +531,8 @@ return [
     'register_error_callsign_used' => 'This callsign is already used, please choose another.',
     'register_error_email_used' => 'An account with this email already exists.',
     'register_error_insert' => 'Registration error, please try again.',
+    'register_error_rate_limit' => 'Too many registration attempts. Please try again in :minutes minute(s).',
+    'register_error_closed' => 'Registrations are temporarily suspended. Please try again in :minutes minute(s).',
     'register_success' => 'Registration successful!',
     'register_success_login' => 'You can now log in with your callsign',
     'register_callsign' => 'Callsign:',

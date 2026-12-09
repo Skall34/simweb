@@ -4,6 +4,8 @@ ob_start();
 session_start();
 require_once(__DIR__ . "/../includes/db_connect.php");
 require_once __DIR__ . '/../includes/mot_de_passe.php';
+require_once __DIR__ . '/../includes/rate_limit.php';
+require_once __DIR__ . '/../includes/log_func.php';
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/menu_guest.php';
 
@@ -30,7 +32,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $mdp = $_POST['motdepasse'] ?? '';
     $mdp2 = $_POST['motdepasse2'] ?? '';
 
-    if (empty($prenom) || empty($nom) || empty($email) || empty($mdp) || empty($mdp2)) {
+    // Limites (09/12/2026, quota OVH de 200 mails par heure, 2 mails par inscription) :
+    // 5 envois du formulaire par heure et par IP (essais ratés compris), puis 10 inscriptions par heure pour tout le site
+    $logInscription = __DIR__ . '/../scripts/logs/inscriptions.log';
+    $limiteIp = checkRateLimit($pdo, 'register', 5, 3600);
+
+    if (!$limiteIp['allowed']) {
+        $errors[] = t('register_error_rate_limit', ['minutes' => max(1, (int)ceil(($limiteIp['wait_seconds'] ?? 0) / 60))]);
+        logMsg("Inscription refusee : trop de tentatives (5 par heure) - ip=" . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), $logInscription);
+    } elseif (empty($prenom) || empty($nom) || empty($email) || empty($mdp) || empty($mdp2)) {
         $errors[] = t('register_error_required');
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $errors[] = t('register_error_email');
@@ -62,6 +72,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($stmt->fetch()) {
                 $errors[] = t('register_error_email_used');
             }
+        }
+    }
+
+    // Plafond du site, compté seulement pour un formulaire valide, juste avant la création du compte
+    if (empty($errors)) {
+        $limiteSite = checkRateLimit($pdo, 'register_global', 10, 3600, '*');
+        if (!$limiteSite['allowed']) {
+            $errors[] = t('register_error_closed', ['minutes' => max(1, (int)ceil(($limiteSite['wait_seconds'] ?? 0) / 60))]);
+            logMsg("Inscription refusee : plafond du site atteint (10 par heure) - ip=" . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), $logInscription);
         }
     }
 
