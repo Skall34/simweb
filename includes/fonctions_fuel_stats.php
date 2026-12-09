@@ -78,11 +78,16 @@ if (!function_exists('fuel_stats_quartiles')) {
             }));
             if (count($kept) === 0) $kept = $items; // ne jamais tout rejeter
 
-            $totalFuel = 0.0; $totalNm = 0.0; $totalH = 0.0;
+            // conso horaire : seulement le carburant des vols qui ont une durée (09/12/2026) ;
+            // avant, un vol sans durée ajoutait son carburant sans ses heures et gonflait le kg/h
+            $totalFuel = 0.0; $totalNm = 0.0; $totalH = 0.0; $fuelAvecDuree = 0.0;
             foreach ($kept as $it) {
                 $totalFuel += $it['fuel'];
                 $totalNm   += $it['dist'];
-                $totalH    += $it['duree'] / 3600.0;
+                if ($it['duree'] > 0) {
+                    $totalH        += $it['duree'] / 3600.0;
+                    $fuelAvecDuree += $it['fuel'];
+                }
             }
             $out[$fid] = [
                 'nb_vols'        => count($kept),
@@ -90,7 +95,8 @@ if (!function_exists('fuel_stats_quartiles')) {
                 'total_nm'       => round($totalNm, 1),
                 'total_hours'    => round($totalH, 2),
                 'conso_kg_per_nm' => $totalNm > 0 ? round($totalFuel / $totalNm, 4) : null,
-                'conso_kg_per_h'  => $totalH > 0  ? round($totalFuel / $totalH, 2)  : null,
+                'conso_kg_per_h'  => $totalH > 0  ? round($fuelAvecDuree / $totalH, 2)  : null,
+                'fuel_kg_avec_duree' => $fuelAvecDuree, // interne : pour l'agrégat global, pas dans le JSON
             ];
         }
         return $out;
@@ -110,7 +116,7 @@ if (!function_exists('fuel_stats_quartiles')) {
         $stats = fuel_stats_aggregate_rows($rows);
 
         $fleetOut = [];
-        $totFuel = 0.0; $totNm = 0.0; $totH = 0.0; $totVols = 0;
+        $totFuel = 0.0; $totNm = 0.0; $totH = 0.0; $totVols = 0; $totFuelH = 0.0;
         foreach ($fleetTypes as $ft) {
             $fid = intval($ft['id']);
             $s = $stats[$fid] ?? null;
@@ -131,6 +137,7 @@ if (!function_exists('fuel_stats_quartiles')) {
             $totNm   += $entry['total_nm'];
             $totH    += $entry['total_hours'];
             $totVols += $entry['nb_vols'];
+            $totFuelH += $s['fuel_kg_avec_duree'] ?? 0.0;
         }
 
         return [
@@ -145,7 +152,7 @@ if (!function_exists('fuel_stats_quartiles')) {
                 'total_nm'       => round($totNm, 1),
                 'total_hours'    => round($totH, 2),
                 'conso_kg_per_nm' => $totNm > 0 ? round($totFuel / $totNm, 4) : null,
-                'conso_kg_per_h'  => $totH > 0  ? round($totFuel / $totH, 2)  : null,
+                'conso_kg_per_h'  => $totH > 0  ? round($totFuelH / $totH, 2)  : null,
             ],
         ];
     }

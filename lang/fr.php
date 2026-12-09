@@ -515,14 +515,14 @@ return [
     'forgot_title' => 'Mot de passe oublié',
     'forgot_email_label' => 'Email :',
     'forgot_submit' => 'Réinitialiser',
-    'forgot_success_mail' => 'Un email de réinitialisation vient de vous être envoyé.',
+    'forgot_success_mail' => 'Si un compte existe pour cette adresse, un email de réinitialisation vient d\'y être envoyé.',
     'forgot_error_mail' => 'Erreur d\'envoi du mail. Réessayez dans quelques minutes.',
-    'forgot_error_email_unknown' => 'Adresse email inconnue.',
     'forgot_error_rate_limit' => 'Trop de tentatives. Réessayez dans :minutes minute(s).',
 
     // Register page
     'register_title' => 'Inscription',
     'register_error_required' => 'Tous les champs sont obligatoires.',
+    'register_error_name_invalid' => 'Le prénom et le nom font au plus :max caractères, sur une seule ligne.',
     'register_error_email' => 'Adresse email invalide.',
     'register_error_password_match' => 'Les mots de passe ne correspondent pas.',
     'register_error_callsign_format' => 'Le callsign doit être au format XXX suivi de 4 chiffres (ex : XXX1234).',
@@ -1125,6 +1125,7 @@ return [
     'admin_pilots_title' => 'Gestion des pilotes',
     'admin_pilots_success_update' => 'Modifications enregistrées.',
     'admin_pilots_error_update' => 'Erreur lors de la modification.',
+    'admin_pilots_error_name_invalid' => 'Prénom ou nom refusé : :max caractères au plus, sur une seule ligne. Rien n\'a été modifié.',
     'admin_pilots_success_keyword' => 'enregistr',
     'admin_pilots_select_callsign' => 'Choisir un callsign :',
     'admin_pilots_select_default' => '-- Sélectionner --',
@@ -1391,7 +1392,7 @@ return [
     'doc_calcul_fonction_coef' => 'coef_note($note)',
     'doc_calcul_fonction_majoration' => 'getMajorationMission($mission_libelle) : récupère la majoration de la mission.',
     'doc_calcul_fonction_cout' => 'getCoutHoraire($immat) : récupère le coût horaire de l\'appareil.',
-    'doc_calcul_fonction_calcul' => 'calculerRevenuNetVol($payload, $temps_vol, $majoration_mission, $carburant, $note, $cout_horaire) : effectue tous les calculs ci-dessus.',
+    'doc_calcul_fonction_calcul' => 'calculerRevenuNetVol($payload, $temps_vol, $distance, $majoration_mission, $carburant, $note, $cout_horaire, $immat) : effectue tous les calculs ci-dessus.',
     
     // doc_credit_mensualite.php
     'doc_credit_title' => 'Script : Calcul des mensualités de crédits de la compagnie',

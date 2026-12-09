@@ -14,3 +14,5 @@ _run_sections.sh
 _fin28
 __pycache__/
 _mk29
+# laissés par la section 21 jouée sans la 22 (qui les supprime)
+mailtest_*.ini

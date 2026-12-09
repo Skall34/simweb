@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/require_admin.php';
 require_once __DIR__ . '/../lang.php';
+require_once __DIR__ . '/../includes/nom_pilote.php';
 
 // Récupère tous les callsigns
 $stmt = $pdo->query('SELECT id, callsign FROM PILOTES ORDER BY callsign');
@@ -41,9 +42,10 @@ $cibleProtegee = $info && !$moiSuperAdmin && in_array((string)$info['callsign'],
 // Mise à jour des infos
 $message = '';
 if (isset($_POST['update']) && $info) {
-    $prenom = trim($_POST['prenom'] ?? '');
-    $nom = trim($_POST['nom'] ?? '');
-    $email = trim($_POST['email'] ?? '');
+    // champ_texte() : un champ envoyé en tableau devient '' (plus d'erreur PHP), 09/12/2026
+    $prenom = champ_texte($_POST['prenom'] ?? '');
+    $nom = champ_texte($_POST['nom'] ?? '');
+    $email = champ_texte($_POST['email'] ?? '');
     $admin = isset($_POST['admin']) ? 1 : 0;
     $actif = isset($_POST['actif']) ? 1 : 0;
     $grade_id = intval($_POST['grade_id'] ?? 1);
@@ -53,7 +55,12 @@ if (isset($_POST['update']) && $info) {
         $actif = (int)$info['actif'];
     }
     $stmt = $pdo->prepare('UPDATE PILOTES SET prenom = ?, nom = ?, email = ?, admin = ?, actif = ?, grade_id = ? WHERE id = ?');
-    if ($stmt->execute([$prenom, $nom, $email, $admin, $actif, $grade_id, $selected_id])) {
+    // contrôle seulement d'un champ modifié : un nom déjà en base (ancien code) ne bloque pas le grade ou l'état du pilote
+    if (($prenom !== (string)$info['prenom'] && !nom_pilote_valide($prenom))
+        || ($nom !== (string)$info['nom'] && !nom_pilote_valide($nom))) {
+        // rien n'est enregistré, le formulaire du pilote reste ouvert
+        $message = t('admin_pilots_error_name_invalid', ['max' => NOM_PILOTE_LONGUEUR_MAX]);
+    } elseif ($stmt->execute([$prenom, $nom, $email, $admin, $actif, $grade_id, $selected_id])) {
         $message = t('admin_pilots_success_update');
         // Réinitialise la sélection du pilote
         $selected_id = null;
@@ -92,11 +99,11 @@ include __DIR__ . '/../includes/menu_logged.php';
         </div>
         <div class="form-row">
             <label><?= t('admin_pilots_label_prenom') ?></label>
-            <input type="text" name="prenom" value="<?= htmlspecialchars($info['prenom']) ?>">
+            <input type="text" name="prenom" maxlength="50" value="<?= htmlspecialchars($info['prenom']) ?>">
         </div>
         <div class="form-row">
             <label><?= t('admin_pilots_label_nom') ?></label>
-            <input type="text" name="nom" value="<?= htmlspecialchars($info['nom']) ?>">
+            <input type="text" name="nom" maxlength="50" value="<?= htmlspecialchars($info['nom']) ?>">
         </div>
         <div class="form-row">
             <label><?= t('admin_pilots_label_email') ?></label>

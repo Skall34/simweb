@@ -4,7 +4,12 @@ ob_start();
 session_start();
 require_once(__DIR__ . "/../includes/db_connect.php");
 require_once __DIR__ . '/../includes/mot_de_passe.php';
+require_once __DIR__ . '/../includes/nom_pilote.php';
 require_once __DIR__ . '/../includes/rate_limit.php';
+// G-09 sur les pages publiques (09/12/2026) : un formulaire envoyé depuis un autre site est refusé (403),
+// avant le limiteur pour ne pas user le quota du visiteur.
+require_once __DIR__ . '/../includes/garde_origine.php';
+garde_origine_verifier();
 require_once __DIR__ . '/../includes/log_func.php';
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/menu_guest.php';
@@ -25,10 +30,11 @@ function isValidCallsign($callsign) {
 $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $callsign = strtoupper(trim($_POST['callsign'] ?? ''));
-    $prenom = trim($_POST['prenom'] ?? '');
-    $nom = trim($_POST['nom'] ?? '');
-    $email = trim($_POST['email'] ?? '');
+    // champ_texte() : un champ envoyé en tableau devient '' (plus d'erreur PHP), 09/12/2026
+    $callsign = strtoupper(champ_texte($_POST['callsign'] ?? ''));
+    $prenom = champ_texte($_POST['prenom'] ?? '');
+    $nom = champ_texte($_POST['nom'] ?? '');
+    $email = champ_texte($_POST['email'] ?? '');
     $mdp = $_POST['motdepasse'] ?? '';
     $mdp2 = $_POST['motdepasse2'] ?? '';
 
@@ -42,6 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         logMsg("Inscription refusee : trop de tentatives (5 par heure) - ip=" . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), $logInscription);
     } elseif (empty($prenom) || empty($nom) || empty($email) || empty($mdp) || empty($mdp2)) {
         $errors[] = t('register_error_required');
+    } elseif (!nom_pilote_valide($prenom) || !nom_pilote_valide($nom)) {
+        $errors[] = t('register_error_name_invalid', ['max' => NOM_PILOTE_LONGUEUR_MAX]);
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $errors[] = t('register_error_email');
     } elseif ($mdp !== $mdp2) {
@@ -136,11 +144,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </label>
 
     <label><?= t('register_firstname') ?>
-        <input type="text" name="prenom" required>
+        <input type="text" name="prenom" maxlength="50" required>
     </label>
 
     <label><?= t('register_lastname') ?>
-        <input type="text" name="nom" required>
+        <input type="text" name="nom" maxlength="50" required>
     </label>
 
     <label><?= t('register_email') ?>

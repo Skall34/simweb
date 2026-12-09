@@ -361,6 +361,9 @@ NM=$(ft total_nm); CNM=$(ft conso_kg_per_nm)
 check_eq "U6 conso_kg_per_nm = total_fuel_kg / total_nm" "$(php -r "echo round(300/$NM,4);")" "$CNM"
 check_in "U7 global en kg" '"conso_kg_per_nm"' "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo json_encode($d["global"]);')"
 check_eq "U7b prix_kg présent, égal à prix_litre (ancien nom gardé)" "ok" "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (array_key_exists("prix_kg",$d) && $d["prix_kg"]===$d["prix_litre"]) ? "ok" : "ko";')"
+# un vol sans durée (temps_vol 00:00:00) ne compte pas dans la conso horaire (09/12/2026)
+CH10=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/fonctions_fuel_stats.php"; $r=fuel_stats_build_response([["id"=>1,"label"=>"A"]], [["fleet_type_id"=>1,"fuel_kg"=>100,"dist_nm"=>100,"duree_s"=>3600],["fleet_type_id"=>1,"fuel_kg"=>100,"dist_nm"=>100,"duree_s"=>0]], 1.0); echo $r["fleet_types"][0]["conso_kg_per_h"], " ", $r["global"]["conso_kg_per_h"], " ", $r["fleet_types"][0]["total_fuel_kg"], " ", (array_key_exists("fuel_kg_avec_duree", $r["fleet_types"][0]) ? "fuite" : "ok");' 2>&1)
+check_eq "U9 vol sans durée : conso horaire 100 kg/h (type et global), carburant total 200, pas de champ interne dans le JSON" "100 100 200 ok" "$CH10"
 sq "RENAME TABLE CARNET_DE_VOL_GENERAL TO CARNET_TMP_TEST"
 ERR=$(curl -s -w ' HTTP%{http_code}' "$BASE/api/api_fuel_stats.php")
 sq "RENAME TABLE CARNET_TMP_TEST TO CARNET_DE_VOL_GENERAL"
@@ -595,7 +598,7 @@ check_eq "O15 POST pilote depuis le site : 200" "200" "$code"
 code=$(curl -s -b "$CD" -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" "$BASE/pages/mon_compte.php")
 check_eq "O16 GET depuis un autre site non bloqué (simple lien)" "200" "$code"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/login.php" --data-urlencode "callsign=TSTADM" --data-urlencode "password=testpw")
-if [ "$code" != "403" ]; then ok "O17 login.php non concerné ($code)"; else ko "O17 login.php bloqué"; fi
+check_eq "O17 login.php depuis un autre site : 403 (garde sur les pages publiques, 09/12/2026)" "403" "$code"
 
 # G-09 : actions de admin_flotte en POST seulement
 FID=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TEST4'")
@@ -1954,6 +1957,91 @@ check_in "TR2 paramètre numérique remplacé (anglais)" " 8 " "$r"
 not_in "TR2b plus de {min} dans le texte" "{min}" "$r"
 r=$(php35 'echo lang_remplacer(":n / :nom / {VA_NAME} / {year}", ["n" => "A", "nom" => "B"]);')
 check_eq "TR3 :nom n'est pas coupé par :n ; constantes et année remplacées" "A / B / $VA35 / $(date +%Y)" "$r"
+
+echo "== 36. Mot de passe oublié : même réponse que l'adresse ait un compte ou non (09/12/2026) =="
+php36(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/lang.php"; echo htmlspecialchars(t_mail("forgot_success_mail", [], "'"$1"'"));' 2>&1; }
+sq "DELETE FROM rate_limits WHERE action='forgot_password'; DELETE FROM password_resets WHERE email='inconnu36@example.invalid'"
+r=$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu36@example.invalid")
+check_in "MO1 adresse inconnue : message neutre (français)" "$(php36 fr)" "$r"
+not_in "MO1b la page ne dit pas que l'adresse est inconnue" "inconnue" "$r"
+check_in "MO1c le message neutre ne promet pas d'envoi à un compte certain" "Si un compte existe" "$r"
+CJ36=$(mktemp)
+curl -s -c "$CJ36" -o /dev/null "$BASE/pages/forgot_password.php?lang=en"
+r=$(curl -s -b "$CJ36" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=inconnu36@example.invalid")
+check_in "MO2 adresse inconnue : message neutre (anglais)" "$(php36 en)" "$r"
+not_in "MO2b pas de « Unknown email »" "Unknown email" "$r"
+check_eq "MO3 aucun lien de réinitialisation créé pour une adresse inconnue" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='inconnu36@example.invalid'")"
+check_in "MO4 message neutre affiché en vert" 'class="alert success"' "$r"
+curl -s -b "$CJ36" -o /dev/null -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=inconnu36@example.invalid"
+r=$(curl -s -b "$CJ36" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=inconnu36@example.invalid")
+check_in "MO5 refus du limiteur (anglais) affiché en rouge, plus en vert" 'class="alert error"' "$r"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+rm -f "$CJ36"
+
+echo "== 37. Pages publiques (connexion, inscription, mot de passe oublié) : formulaire d'un autre site refusé (09/12/2026) =="
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9937',1,'$HASH','Ga','Trente','ga37b@example.invalid',0,1)"
+NP37=$(sq "SELECT COUNT(*) FROM PILOTES")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9937" --data-urlencode "password=mauvais37")
+check_eq "GA1 connexion depuis un autre site : 403" "403" "$code"
+check_eq "GA1b le refus n'use pas le quota de connexion" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Referer: https://evil.example/page" -X POST "$BASE/pages/register.php" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
+check_eq "GA2 inscription depuis un autre site : 403" "403" "$code"
+check_eq "GA2b aucun pilote créé" "$NP37" "$(sq "SELECT COUNT(*) FROM PILOTES")"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: null" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=ga37b@example.invalid")
+check_eq "GA3 mot de passe oublié avec Origin null : 403" "403" "$code"
+check_eq "GA3b aucun lien de réinitialisation créé" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='ga37b@example.invalid'")"
+# Parcours réel de SimAddon : le navigateur ouvre login.php?token=...&redirect=http://127.0.0.1:port/simaddon-callback/, le pilote envoie le formulaire du site
+CB37="http://127.0.0.1:50999/simaddon-callback/?token=tok-ga37"
+CJ37=$(mktemp)
+pg=$(curl -s -c "$CJ37" -G "$BASE/login.php" --data-urlencode "token=tok-ga37" --data-urlencode "redirect=$CB37")
+check_in "GA4 page de connexion : jeton de SimAddon repris dans le formulaire" 'name="token" value="tok-ga37"' "$pg"
+loc=$(curl -s -b "$CJ37" -o /dev/null -w '%{http_code} %{redirect_url}' -H "Origin: $BASE" -H "Referer: $BASE/login.php?token=tok-ga37" -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9937" --data-urlencode "password=testpw" --data-urlencode "token=tok-ga37" --data-urlencode "redirect=$CB37")
+check_eq "GA4b connexion SimAddon depuis le site : renvoi vers SimAddon" "302 $CB37" "$loc"
+check_eq "GA4c jeton de SimAddon enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-ga37'")"
+loc=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9937" --data-urlencode "password=testpw")
+check_eq "GA5 sans Origin ni Referer (navigateur ancien) : connexion acceptée" "302" "$loc"
+r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu37@example.invalid")
+check_in "GA6 mot de passe oublié depuis le site : traité (message neutre)" "Si un compte existe" "$r"
+r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
+check_eq "GA7 inscription depuis le site : pilote créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ga37@example.invalid'")"
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM password_resets WHERE email='ga37b@example.invalid'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
+rm -f "$CJ37"
+
+echo "== 38. Prénom et nom des pilotes : 50 caractères au plus, une seule ligne (09/12/2026) =="
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global'); DELETE FROM PILOTES WHERE callsign IN ('SKY9938','SKY9939') OR email LIKE 'np38%@example.invalid'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9938',1,'$HASH','Admin','Trente','np38a@example.invalid',1,1),('SKY9939',1,'$HASH','Cible','Trente','np38c@example.invalid',0,1)"
+L51=$(printf 'a%.0s' $(seq 1 51))
+reg38(){ curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=$1" --data-urlencode "nom=$2" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse38!" --data-urlencode "motdepasse2=Motdepasse38!"; }
+r=$(reg38 "$L51" "Dupont" np38a1@example.invalid)
+check_in "NP1 inscription : prénom de 51 caractères refusé" "Le prénom et le nom font au plus 50 caractères" "$r"
+check_eq "NP1b aucun pilote créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='np38a1@example.invalid'")"
+r=$(reg38 "Jean" "$(printf 'Dupont\nBcc: x@example.invalid')" np38a2@example.invalid)
+check_in "NP2 inscription : nom sur deux lignes refusé" "sur une seule ligne" "$r"
+check_eq "NP2b aucun pilote créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='np38a2@example.invalid'")"
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/pages/register.php?lang=fr" --data "prenom[]=x" --data "nom=Dupont" --data "email=np38a3@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!")
+check_in "NP3 inscription : prénom envoyé en tableau, page affichée" "HTTP200" "$r"; not_in "NP3b pas d'erreur PHP" "Uncaught" "$r"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
+# é déjà encodé (%C3%A9) : curl sous Windows transmet mal un argument accentué
+curl -s -o /dev/null -X POST "$BASE/pages/register.php?lang=fr" --data "prenom=$(printf '%%C3%%A9%.0s' $(seq 1 50))" --data "nom=Dupont" --data "email=np38a4@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!"
+check_eq "NP4 inscription : 50 lettres accentuées acceptées (caractères, pas octets)" "50 $(printf 'C3A9%.0s' $(seq 1 50))" "$(sq "SELECT CONCAT(CHAR_LENGTH(prenom),' ',HEX(prenom)) FROM PILOTES WHERE email='np38a4@example.invalid'")"
+CJ38=$(mktemp)
+curl -s -c "$CJ38" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9938" --data-urlencode "password=testpw"
+CIB38=$(sq "SELECT id FROM PILOTES WHERE callsign='SKY9939'")
+adm38(){ curl -s -b "$CJ38" -w ' HTTP%{http_code}' -X POST "$BASE/admin/admin_gestion_pilotes.php?lang=fr" --data-urlencode "pilote_id=$CIB38" --data-urlencode "update=1" --data-urlencode "prenom=$1" --data-urlencode "nom=$2" --data-urlencode "email=np38c@example.invalid" --data-urlencode "actif=1" --data-urlencode "grade_id=1"; }
+r=$(adm38 "Cible" "$L51")
+check_in "NP5 admin : nom de 51 caractères refusé" "Prénom ou nom refusé" "$r"; not_in "NP5b pas d'erreur PHP" "Uncaught" "$r"
+check_eq "NP5c nom inchangé en base" "Trente" "$(sq "SELECT nom FROM PILOTES WHERE id=$CIB38")"
+r=$(adm38 "$(printf 'Ci\rble')" "Trente")
+check_in "NP6 admin : retour chariot refusé" "Prénom ou nom refusé" "$r"
+r=$(adm38 "Cibleok" "Trente")
+check_eq "NP7 admin : nom correct enregistré" "Cibleok" "$(sq "SELECT prenom FROM PILOTES WHERE id=$CIB38")"
+# nom déjà en base avec une tabulation (ancien code) : renvoyé tel quel, il ne bloque pas la désactivation du pilote (testeur, 09/12/2026)
+sq "UPDATE PILOTES SET nom=CONCAT('Tren',CHAR(9),'te'), actif=1 WHERE id=$CIB38"
+r=$(curl -s -b "$CJ38" -X POST "$BASE/admin/admin_gestion_pilotes.php?lang=fr" --data "pilote_id=$CIB38" --data "update=1" --data "prenom=Cibleok" --data "nom=Tren%09te" --data "email=np38c@example.invalid" --data "grade_id=1")
+check_eq "NP8 nom ancien non modifié (tabulation) : pilote désactivé quand même" "0" "$(sq "SELECT actif FROM PILOTES WHERE id=$CIB38")"
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global'); DELETE FROM PILOTES WHERE callsign IN ('SKY9938','SKY9939') OR email LIKE 'np38%@example.invalid'"
+rm -f "$CJ38"
 
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="

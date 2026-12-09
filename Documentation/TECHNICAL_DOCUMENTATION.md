@@ -596,7 +596,7 @@ CREATE TABLE password_resets (
 ```
 
 **Flux :**
-1. Pilote demande reset (forgot_password.php)
+1. Pilote demande reset (forgot_password.php). La réponse est la même que l'adresse ait un compte ou non (« Si un compte existe pour cette adresse… », 09/12/2026) : la page ne permet plus de savoir qui est inscrit. Seul un échec d'envoi du mail affiche un message d'erreur.
 2. Génération token unique (expires dans 1h)
 3. Envoi email (HTML dans la langue du visiteur, `mailMotDePasseContenu()`) avec lien `/reset_password.php?token=...`
 4. Validation token + nouveau mot de passe

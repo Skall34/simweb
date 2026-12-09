@@ -3,6 +3,10 @@ session_start();
 require 'includes/db_connect.php'; // à créer: connexion à la base
 require_once 'includes/log_func.php';
 require_once 'includes/rate_limit.php';
+// G-09 sur les pages publiques (09/12/2026) : un formulaire envoyé depuis un autre site est refusé (403),
+// avant le limiteur pour ne pas user le quota du visiteur. SimAddon passe par cette page dans le navigateur.
+require_once __DIR__ . '/includes/garde_origine.php';
+garde_origine_verifier();
 require_once 'lang.php';
 
 // support optional redirect parameter (only allow internal paths to avoid open-redirects)

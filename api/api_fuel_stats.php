@@ -19,6 +19,8 @@
    "global": { ...mêmes champs... }
  }
  - conso_kg_per_nm / conso_kg_per_h sont null si aucune donnée pour le fleet_type.
+ - conso_kg_per_h = carburant des seuls vols qui ont une durée / leurs heures (09/12/2026 : un vol
+   sans durée ne gonfle plus la conso horaire ; il compte toujours dans total_fuel_kg et le kg/NM).
 
  Fonctionnement :
  1. Liste les FLEET_TYPE avec le nombre d'appareils actifs de la FLOTTE.

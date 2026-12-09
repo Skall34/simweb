@@ -517,14 +517,14 @@ return [
     'forgot_title' => 'Forgot password',
     'forgot_email_label' => 'Email:',
     'forgot_submit' => 'Reset',
-    'forgot_success_mail' => 'A password reset email has been sent to you.',
+    'forgot_success_mail' => 'If an account exists for this address, a password reset email has just been sent to it.',
     'forgot_error_mail' => 'Error sending the email. Please try again in a few minutes.',
-    'forgot_error_email_unknown' => 'Unknown email address.',
     'forgot_error_rate_limit' => 'Too many attempts. Please try again in :minutes minute(s).',
 
     // Register page
     'register_title' => 'Register',
     'register_error_required' => 'All fields are required.',
+    'register_error_name_invalid' => 'First and last name: :max characters at most, on a single line.',
     'register_error_email' => 'Invalid email address.',
     'register_error_password_match' => 'Passwords do not match.',
     'register_error_callsign_format' => 'Callsign must be in the format XXX followed by 4 digits (e.g. XXX1234).',
@@ -1126,6 +1126,7 @@ return [
     'admin_pilots_title' => 'Pilots Management',
     'admin_pilots_success_update' => 'Changes saved.',
     'admin_pilots_error_update' => 'Error during update.',
+    'admin_pilots_error_name_invalid' => 'First or last name rejected: :max characters at most, on a single line. Nothing was changed.',
     'admin_pilots_success_keyword' => 'saved',
     'admin_pilots_select_callsign' => 'Choose a callsign:',
     'admin_pilots_select_default' => '-- Select --',
@@ -1390,7 +1391,7 @@ return [
     'doc_calcul_fonction_coef' => 'coef_note($note)',
     'doc_calcul_fonction_majoration' => 'getMajorationMission($mission_libelle): retrieves mission markup.',
     'doc_calcul_fonction_cout' => 'getCoutHoraire($immat): retrieves aircraft hourly cost.',
-    'doc_calcul_fonction_calcul' => 'calculerRevenuNetVol($payload, $temps_vol, $majoration_mission, $carburant, $note, $cout_horaire): performs all calculations above.',
+    'doc_calcul_fonction_calcul' => 'calculerRevenuNetVol($payload, $temps_vol, $distance, $majoration_mission, $carburant, $note, $cout_horaire, $immat): performs all calculations above.',
     
     // doc_credit_mensualite.php
     'doc_credit_title' => 'Script: Monthly Credit Payments',
