@@ -75,29 +75,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['arrival_icao'] = strtoupper($form['arrival_icao']);
 
         // Contrôles
-        if (!$form['callsign']) $erreurs[] = "Sélectionnez un callsign.";
+        if (!$form['callsign']) $erreurs[] = t('saisie_manuelle_err_callsign');
         elseif (!$estAdmin && $form['callsign'] !== $monCallsign) $erreurs[] = t('saisie_manuelle_callsign_own');
-        if (!$form['immatriculation']) $erreurs[] = "Sélectionnez une immatriculation.";
-        if (!$form['departure_icao'] || strlen($form['departure_icao']) !== 4) $erreurs[] = "Code ICAO départ invalide.";
-        if (!$form['arrival_icao'] || strlen($form['arrival_icao']) !== 4) $erreurs[] = "Code ICAO arrivée invalide.";
-        if ($form['departure_fuel'] === '' || floatval($form['departure_fuel']) < 0) $erreurs[] = "Fuel départ invalide.";
-        if ($form['arrival_fuel'] === '' || floatval($form['arrival_fuel']) < 0) $erreurs[] = "Fuel arrivée invalide.";
-        if (floatval($form['departure_fuel']) < floatval($form['arrival_fuel'])) $erreurs[] = "Le fuel départ ne peut pas être inférieur au fuel arrivée.";
-        if (!$form['departure_datetime']) $erreurs[] = "Date/heure départ obligatoire.";
-        if (!$form['arrival_datetime']) $erreurs[] = "Date/heure arrivée obligatoire.";
-        if ($form['note_du_vol'] === '' || intval($form['note_du_vol']) < 1 || intval($form['note_du_vol']) > 10) $erreurs[] = "Note du vol entre 1 et 10.";
-        if (!$form['mission']) $erreurs[] = "Mission obligatoire.";
+        if (!$form['immatriculation']) $erreurs[] = t('saisie_manuelle_err_immat');
+        if (!$form['departure_icao'] || strlen($form['departure_icao']) !== 4) $erreurs[] = t('saisie_manuelle_err_icao_dep');
+        if (!$form['arrival_icao'] || strlen($form['arrival_icao']) !== 4) $erreurs[] = t('saisie_manuelle_err_icao_arr');
+        if ($form['departure_fuel'] === '' || floatval($form['departure_fuel']) < 0) $erreurs[] = t('saisie_manuelle_err_fuel_dep');
+        if ($form['arrival_fuel'] === '' || floatval($form['arrival_fuel']) < 0) $erreurs[] = t('saisie_manuelle_err_fuel_arr');
+        if (floatval($form['departure_fuel']) < floatval($form['arrival_fuel'])) $erreurs[] = t('saisie_manuelle_err_fuel_ordre');
+        if (!$form['departure_datetime']) $erreurs[] = t('saisie_manuelle_err_date_dep');
+        if (!$form['arrival_datetime']) $erreurs[] = t('saisie_manuelle_err_date_arr');
+        if ($form['note_du_vol'] === '' || intval($form['note_du_vol']) < 1 || intval($form['note_du_vol']) > 10) $erreurs[] = t('saisie_manuelle_err_note');
+        if (!$form['mission']) $erreurs[] = t('saisie_manuelle_err_mission');
 
         // Vérification des aéroports
         if ($form['departure_icao']) {
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM AEROPORTS WHERE ident = :icao");
             $stmt->execute(['icao' => $form['departure_icao']]);
-            if ($stmt->fetchColumn() == 0) $erreurs[] = "Aéroport de départ inconnu.";
+            if ($stmt->fetchColumn() == 0) $erreurs[] = t('saisie_manuelle_err_aeroport_dep');
         }
         if ($form['arrival_icao']) {
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM AEROPORTS WHERE ident = :icao");
             $stmt->execute(['icao' => $form['arrival_icao']]);
-            if ($stmt->fetchColumn() == 0) $erreurs[] = "Aéroport d'arrivée inconnu.";
+            if ($stmt->fetchColumn() == 0) $erreurs[] = t('saisie_manuelle_err_aeroport_arr');
         }
 
         // Contrôle cohérence date/heure (format, ordre et pas de dates futures)
@@ -106,16 +106,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $dt_arr = DateTime::createFromFormat('Y-m-d\TH:i', $form['arrival_datetime']);
             $now = new DateTime();
             if (!$dt_dep || !$dt_arr) {
-                $erreurs[] = "Format date/heure invalide.";
+                $erreurs[] = t('saisie_manuelle_err_format_date');
             } else {
                 if ($dt_dep >= $dt_arr) {
-                    $erreurs[] = "La date/heure de départ doit être antérieure à la date/heure d'arrivée.";
+                    $erreurs[] = t('saisie_manuelle_err_ordre_dates');
                 }
                 if ($dt_dep > $now) {
-                    $erreurs[] = "La date/heure de départ ne peut pas être postérieure au moment présent.";
+                    $erreurs[] = t('saisie_manuelle_err_dep_futur');
                 }
                 if ($dt_arr > $now) {
-                    $erreurs[] = "La date/heure d'arrivée ne peut pas être postérieure au moment présent.";
+                    $erreurs[] = t('saisie_manuelle_err_arr_futur');
                 }
                 $limiteAnciennete = (clone $now)->modify("-{$joursMaxSansConfirmation} days");
                 if ($dt_dep < $limiteAnciennete && empty($form['confirm_date_ancienne'])) {
@@ -266,7 +266,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } catch (Exception $e) {
                 logMsg('[saisie_manuelle] Exception: ' . $e->getMessage(), $logFile);
-                $erreurs[] = 'Erreur lors du traitement du vol : ' . $e->getMessage();
+                $erreurs[] = t('saisie_manuelle_err_traitement'); // détail technique dans le log seulement
             }
         }
     }

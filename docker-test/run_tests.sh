@@ -1905,6 +1905,44 @@ check_eq "AV10c vol en cours de TEST01 gardé sur la carte" "1" "$(lv32 TEST01)"
 rm -f "$CJ32"
 sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3'); DELETE FROM simaddon_tokens WHERE token IN ('token-32a','token-32b')"
 
+echo "== 33. Saisie manuelle : messages du formulaire dans la langue du site (09/12/2026) =="
+CJ33=$(mktemp)
+curl -s -c "$CJ33" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+D33=$(date -d '-1 day' +%Y-%m-%d); F33=$(date -d '+2 day' +%Y-%m-%d)
+# sm33 <langue> <départ> <arrivée> <fuel départ> <date départ> <heure départ> <date arrivée> <mission>
+sm33(){ curl -s -b "$CJ33" -c "$CJ33" -o /dev/null "$BASE/pages/saisie_manuelle.php?lang=$1"
+  curl -s -b "$CJ33" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+  --data-urlencode "departure_icao=$2" --data-urlencode "arrival_icao=$3" --data-urlencode "departure_fuel=$4" --data-urlencode "arrival_fuel=400" \
+  --data-urlencode "departure_datetime=${5}T$6" --data-urlencode "arrival_datetime=${7}T12:00" --data-urlencode "payload=0" \
+  --data-urlencode "note_du_vol=8" --data-urlencode "mission=$8"; }
+r=$(sm33 en "$DEP1" "$ARR1" 500 "$D33" 13:00 "$D33" "Vol Libre")
+check_in "SM33a anglais : départ après l'arrivée" "Departure must be before arrival." "$r"
+not_in "SM33a2 anglais : pas de texte français" "antérieure" "$r"
+r=$(sm33 en "$DEP1" "$ARR1" 300 "$D33" 10:00 "$D33" "Vol Libre")
+check_in "SM33b anglais : carburant au départ inférieur à l'arrivée" "Departure fuel cannot be lower than arrival fuel." "$r"
+r=$(sm33 es XQ9Z "$ARR1" 500 "$D33" 10:00 "$D33" "Vol Libre")
+check_in "SM33c espagnol : aéroport de départ inconnu" "Aeropuerto de salida desconocido." "$r"
+r=$(sm33 en "$DEP1" "$ARR1" 500 "$D33" 10:00 "$D33" "")
+check_in "SM33d anglais : mission manquante" "The mission is required." "$r"
+r=$(sm33 fr "$DEP1" "$ARR1" 500 "$F33" 10:00 "$F33" "Vol Libre")
+check_in "SM33e français : départ dans le futur" "Le départ ne peut pas être dans le futur." "$r"
+rm -f "$CJ33"
+
+echo "== 34. Annulation d'un vol (admin) : champs envoyés en tableau, refus propre (09/12/2026) =="
+# page réservée aux super-admins (config.ini de test : SKY0707) ; pilote créé s'il manque
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) SELECT 'SKY0707',1,'$HASH','Super','Admin','sup@example.invalid',1,1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM PILOTES WHERE callsign='SKY0707')"
+sq "UPDATE PILOTES SET password='$HASH', actif=1, admin=1 WHERE callsign='SKY0707'"
+CJ34=$(mktemp)
+curl -s -c "$CJ34" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY0707" --data-urlencode "password=testpw"
+NV34=$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE annule=1")
+r=$(curl -s -b "$CJ34" -w ' HTTP%{http_code}' -X POST "$BASE/admin/admin_annulation_vol.php?lang=fr" --data "vol_id=1" --data "motif=test34" --data "action=cancel" --data "confirm_cancel=1" --data "csrf_token[]=x")
+check_in "AN1 jeton en tableau : page affichée" "HTTP200" "$r"; not_in "AN1c jeton en tableau : pas d'erreur PHP (TypeError)" "Uncaught" "$r"
+check_in "AN1b jeton en tableau : refus de la confirmation" "La confirmation est invalide." "$r"
+r=$(curl -s -b "$CJ34" -w ' HTTP%{http_code}' -X POST "$BASE/admin/admin_annulation_vol.php?lang=fr" --data "vol_id=1" --data "motif[]=x" --data "action=simulate")
+check_in "AN2 motif en tableau : page affichée" "HTTP200" "$r"; not_in "AN2b motif en tableau : pas d'erreur PHP (TypeError)" "Uncaught" "$r"
+check_eq "AN3 aucun vol annulé" "$NV34" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE annule=1")"
+rm -f "$CJ34"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

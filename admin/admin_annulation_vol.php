@@ -20,8 +20,9 @@ $dateFilter = trim($_GET['date'] ?? '');
 $airportFilter = strtoupper(trim($_GET['airport'] ?? ''));
 $showCancelled = isset($_GET['show_cancelled']) && $_GET['show_cancelled'] === '1';
 $volId = isset($_POST['vol_id']) ? filter_var($_POST['vol_id'], FILTER_VALIDATE_INT) : null;
-$motif = trim($_POST['motif'] ?? '');
-$action = $_POST['action'] ?? 'simulate';
+// is_string : un champ envoyé en tableau (motif[]=...) ne doit pas faire planter la page (TypeError de trim)
+$motif = is_string($_POST['motif'] ?? null) ? trim($_POST['motif']) : '';
+$action = is_string($_POST['action'] ?? null) ? $_POST['action'] : 'simulate';
 $errors = [];
 $success = '';
 $vol = null;
@@ -78,7 +79,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($motif === '') {
         $errors[] = t('admin_cancel_flight_error_reason');
     }
-    if ($action === 'cancel' && !hash_equals($csrfToken, $_POST['csrf_token'] ?? '')) {
+    // is_string : un jeton envoyé en tableau (csrf_token[]=...) faisait planter hash_equals (TypeError, page 500)
+    if ($action === 'cancel' && (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($csrfToken, $_POST['csrf_token']))) {
         $errors[] = t('admin_cancel_flight_error_csrf');
     }
     if ($action === 'cancel' && ($_POST['confirm_cancel'] ?? '') !== '1') {
