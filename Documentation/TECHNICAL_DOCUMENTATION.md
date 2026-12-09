@@ -900,6 +900,7 @@ crontab -e
 | `expire_reservations.log` | Script réservations |
 | `login.log` | Connexions et déconnexions |
 | `tokens.log` | Contrôle des jetons SimAddon |
+| `garde_origine.log` | Formulaires refusés car envoyés depuis un autre site (`includes/garde_origine.php`) : page, schéma et hôte de l'origine, hôte du site, indicatif si connecté ; ni IP, ni chemin, ni paramètres |
 | `rotate_logs.log` | Rotation elle-même (jamais archivé) |
 
 Tous les `.log` de `scripts/logs/` sauf `rotate_logs.log` sont découpés chaque mois (voir « Rotation des Logs »). `includes/logs/calcul_cout.log` n'est pas dans ce dossier et n'est pas tourné.

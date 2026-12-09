@@ -958,7 +958,6 @@ return [
     'fleet_status_vendu' => 'Vendido',
     'fleet_modal_title' => 'Detalles de la aeronave',
     'fleet_modal_image' => 'Imagen de la aeronave',
-    'fleet_modal_actions' => 'Acciones',
     'fleet_modal_upload' => 'Subir imagen (reducida automáticamente)',
     'fleet_img_ok' => 'Imagen guardada.',
     'fleet_img_trop_gros' => 'Archivo demasiado grande para el servidor (límite: {max}). Redúzcalo antes de subirlo.',

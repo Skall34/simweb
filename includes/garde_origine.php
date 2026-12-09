@@ -48,6 +48,31 @@ function garde_origine_ok($origin, $referer, $host)
 }
 
 /**
+ * Écrit un refus dans scripts/logs/garde_origine.log (JF, 09/12/2026 :
+ * savoir si un pilote est bloqué à tort). Seulement le schéma et l'hôte
+ * de l'origine (ni chemin ni paramètres du Referer), l'indicatif s'il est
+ * connecté, pas d'IP. Les en-têtes viennent du navigateur : caractères de
+ * contrôle retirés et longueur bornée, pour qu'ils n'ajoutent pas de ligne.
+ */
+function garde_origine_journaliser($origin, $referer, $host)
+{
+    $propre = function ($v) {
+        return substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string)$v), 0, 100);
+    };
+    $source = ($origin !== null && $origin !== '') ? (string)$origin : (string)$referer;
+    $p = parse_url($source);
+    if (is_array($p) && !empty($p['host'])) {
+        $source = (isset($p['scheme']) ? $p['scheme'] . '://' : '') . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    } elseif ($source !== 'null') {
+        $source = '(illisible)';
+    }
+    $page = strtok((string)($_SERVER['SCRIPT_NAME'] ?? ''), '?');
+    $pilote = isset($_SESSION['user']['callsign']) ? ' pilote=' . $propre($_SESSION['user']['callsign']) : '';
+    require_once __DIR__ . '/log_func.php';
+    logMsg('Formulaire refuse : page=' . $propre($page) . ' origine=' . $propre($source) . ' hote=' . $propre($host) . $pilote, 'garde_origine');
+}
+
+/**
  * Arrête un POST venant d'un autre site (HTTP 403).
  */
 function garde_origine_verifier()
@@ -61,6 +86,7 @@ function garde_origine_verifier()
     if (garde_origine_ok($origin, $referer, $host)) {
         return;
     }
+    garde_origine_journaliser($origin, $referer, $host);
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');
     echo "Requête refusée : le formulaire ne vient pas de ce site.\n";

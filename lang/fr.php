@@ -956,7 +956,6 @@ return [
         'fleet_status_vendu' => 'Vendu',
         'fleet_modal_title' => 'Détails de l\'appareil',
         'fleet_modal_image' => 'Image de l\'appareil',
-        'fleet_modal_actions' => 'Actions',
         'fleet_modal_upload' => 'Envoyer l\'image (réduite automatiquement)',
         'fleet_img_ok' => 'Image enregistrée.',
         'fleet_img_trop_gros' => 'Fichier trop gros pour le serveur (limite : {max}). Réduisez-le avant de l\'envoyer.',

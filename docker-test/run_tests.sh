@@ -332,6 +332,7 @@ check_eq "P20c rien enregistré pour un non-admin" "0" "$(docker exec simweb-web
 r=$(curl -s -b "$CI" "$BASE/pages/fleet.php?immat=F-TEST1&img=ok"); check_in "P21 message de succès affiché" "Image enregistrée." "$r"
 check_in "P21b anti-cache sur l'image après envoi" "'?v=' + Date.now()" "$r"
 check_in "P21c formats acceptés dans le formulaire" 'accept=".jpg,.jpeg,.png,.gif,.webp"' "$r"
+not_in "P21d pas de titre « Actions » au-dessus de l'envoi de photo (JF, 09/12/2026)" '+ "Actions" +' "$r"
 r=$(curl -s -b "$CI" "$BASE/pages/fleet.php?img=trop_gros"); check_in "P22 message trop gros avec la limite du serveur" "limite : $(docker exec simweb-web-test php -r 'echo ini_get("upload_max_filesize");')" "$r"
 r=$(curl -s -b "$CI" -G "$BASE/pages/fleet.php" --data-urlencode 'img=<script>x</script>'); not_in "P23 code inconnu : rien d'affiché ni de réinjecté" "<script>x</script>" "$r"
 not_in "P23b pas de bloc message pour un code inconnu" 'class="message-error"' "$r"
@@ -1985,6 +1986,17 @@ NP37=$(sq "SELECT COUNT(*) FROM PILOTES")
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9937" --data-urlencode "password=mauvais37")
 check_eq "GA1 connexion depuis un autre site : 403" "403" "$code"
 check_eq "GA1b le refus n'use pas le quota de connexion" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
+LOGGA=$(docker exec simweb-web-test sh -c "tail -n 1 /var/www/html/scripts/logs/garde_origine.log 2>/dev/null")
+check_in "GA1c refus écrit dans garde_origine.log (page, origine, hôte)" "Formulaire refuse : page=/login.php origine=https://evil.example hote=localhost:8080" "$LOGGA"
+# en-têtes forgés (curl n'envoie pas un retour à la ligne dans un en-tête) : appel direct de la fonction, deux refus
+NLGA=$(docker exec simweb-web-test sh -c "wc -l < /var/www/html/scripts/logs/garde_origine.log")
+docker exec -u www-data simweb-web-test php -r 'require "/var/www/html/includes/garde_origine.php"; $_SERVER["SCRIPT_NAME"] = "/login.php";
+garde_origine_journaliser(null, "https://evil.example/p?mdp=secret" . chr(10) . "FAUX1", "localhost:8080");
+garde_origine_journaliser("https://evil.example" . chr(13) . chr(10) . "FAUX2", "", "localhost:8080" . chr(10) . "FAUX3");'
+LOGGA=$(docker exec simweb-web-test sh -c "tail -n 2 /var/www/html/scripts/logs/garde_origine.log")
+not_in "GA1d ni chemin ni paramètres du Referer dans le log" "mdp=secret" "$LOGGA"
+check_eq "GA1e deux refus = deux lignes (pas de ligne injectée)" "$((NLGA + 2))" "$(docker exec simweb-web-test sh -c "wc -l < /var/www/html/scripts/logs/garde_origine.log")"
+check_eq "GA1f aucune ligne ne commence par le texte injecté" "0" "$(docker exec simweb-web-test sh -c "grep -c '^FAUX' /var/www/html/scripts/logs/garde_origine.log")"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Referer: https://evil.example/page" -X POST "$BASE/pages/register.php" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
 check_eq "GA2 inscription depuis un autre site : 403" "403" "$code"
 check_eq "GA2b aucun pilote créé" "$NP37" "$(sq "SELECT COUNT(*) FROM PILOTES")"

@@ -314,8 +314,6 @@ include __DIR__ . '/../includes/menu_logged.php';
                 html += '</table>';
                 //si l'utilisateur est admin, on ajoute le bouton pour uploader une image
                 if (details[<?= json_encode(t('fleet_detail_immat')) ?>] && <?php echo (int)($_SESSION['user']['isAdmin'] ?? 0); ?> === 1) {
-                    html += '<hr class="divider">';
-                    html += '<p style="font-weight:bold;color:#1abc9c;font-size:1.08em;padding-bottom:6px;">' + <?= json_encode(t('fleet_modal_actions')) ?> + '</p>';
                     html += '<form id="uploadForm" enctype="multipart/form-data" method="post" action="/scripts/admin_fleet_image.php">';
                     html += '<input type="hidden" name="immat" value="' + details[<?= json_encode(t('fleet_detail_immat')) ?>] + '">';
                     html += '<input type="file" name="image" accept=".jpg,.jpeg,.png,.gif,.webp" required class="mb-8">';
