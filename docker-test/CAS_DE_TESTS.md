@@ -24,6 +24,7 @@ Durée normale : environ 3 minutes (plus au premier passage, le temps de constru
 
 ## Quand elle tourne
 - `githooks/pre-push` (JF, 07/12/2026) ne joue que les sections touchées par le push : `python docker-test/sections_a_jouer.py <base> <commit>` affiche `RIEN`, `TOUT` ou la liste. Une section est touchée si elle cite un fichier modifié, ou un fichier qui inclut un `includes/*` modifié, ou si son texte a changé ; pour `lang/*.php`, si elle cite une clé ou un texte modifié. Un fichier qu'aucune section ne cite, le schéma SQL ou l'en-tête de `run_tests.sh` : batterie complète. `TOUT=1 git push` force la batterie complète.
+  Dépendances (09/12/2026) : une section choisie entraîne celles dont elle a besoin, calculées en lisant `run_tests.sh` (variable ou fonction sur plusieurs lignes définie par une section précédente). Ex. : la 16 entraîne la 11 (`PID2`, pilote TEST02), la 19 entraîne la 18 (`PW1`). Liste : `python docker-test/sections_a_jouer.py --deps` ; tests : `python docker-test/test_sections_a_jouer.py`. Une section jouée seule doit passer avec ses dépendances : `SECTIONS="<section et ses dépendances>"`.
   Un seul KO bloque le push.
 - **Batterie complète : une seule fois, avant chaque livraison FTP.**
 - Une fois par clone : `git config core.hooksPath githooks`.
