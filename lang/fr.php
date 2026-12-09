@@ -1761,7 +1761,7 @@ Coût total maintenance : 1 000,00 €
     'saisie_manuelle_engine_cut_ok' => "Arrêt d'un moteur effectué pendant le vol (bimoteur)",
     'saisie_manuelle_controle_hint' => 'Obligatoire pour valider un vol de contrôle post-maintenance : au moins une limite de décrochage, plus un arrêt moteur pour un bimoteur.',
     'saisie_manuelle_date_ancienne' => "La date de départ remonte à plus de {n} jours : vérifiez le jour, le mois et l'année. Si elle est correcte, cochez la case de confirmation sous les dates, puis validez à nouveau.",
-    'saisie_manuelle_callsign_own' => 'Vous ne pouvez saisir un vol que pour votre propre indicatif.',
+    'saisie_manuelle_callsign_own' => 'Vous ne pouvez saisir un vol que pour votre propre indicatif.',
     'saisie_manuelle_err_callsign' => 'Sélectionnez un indicatif.',
     'saisie_manuelle_err_immat' => 'Sélectionnez une immatriculation.',
     'saisie_manuelle_err_icao_dep' => 'Code OACI de départ invalide.',

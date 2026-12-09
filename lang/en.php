@@ -1760,7 +1760,7 @@ Total maintenance cost: 1,000.00 €
     'saisie_manuelle_engine_cut_ok' => 'Engine cut performed during the flight (twin-engine)',
     'saisie_manuelle_controle_hint' => 'Required to validate a post-maintenance check flight: at least one stall, plus an engine cut for a twin-engine.',
     'saisie_manuelle_date_ancienne' => 'The departure date is more than {n} days ago: check the day, month and year. If it is correct, tick the confirmation box below the dates and submit again.',
-    'saisie_manuelle_callsign_own' => 'You can only enter a flight for your own callsign.',
+    'saisie_manuelle_callsign_own' => 'You can only enter a flight for your own callsign.',
     'saisie_manuelle_err_callsign' => 'Select a callsign.',
     'saisie_manuelle_err_immat' => 'Select a registration.',
     'saisie_manuelle_err_icao_dep' => 'Invalid departure ICAO code.',
