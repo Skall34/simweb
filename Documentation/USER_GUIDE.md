@@ -671,52 +671,13 @@ Valeur revente : 150,000 × 0.9 − 40,000 = 95,000 EUR
 - Si la dette dépasse la valeur de revente, la vente est bloquée
 - Recette nette créditée dans finances
 
-#### Faire le Plein d'un Avion
+#### Carburant et maintenance (automatiques)
 
-**Liste flotte → [Faire le plein]**
+Il n'y a ni bouton « Faire le plein » ni bouton « Maintenance » dans la flotte (corrigé le 09/12/2026) :
 
-**Calcul coût :**
-```
-Capacité totale : 500 kg (depuis type appareil)
-Fuel actuel : 150 kg
-À ajouter : 350 kg
-
-Prix au kg : 0.88 EUR (depuis config)
-Coût total : 350 × 0.88 = 308 EUR
-```
-
-**Confirmation :**
-```
-✅ Plein effectué !
-Avion : F-GSKY
-Fuel : 150 kg → 500 kg
-Coût : 308 EUR
-```
-
-**Dépense enregistrée automatiquement.**
-
-#### Effectuer une Maintenance
-
-**Liste flotte → [Maintenance]**
-
-**Coût maintenance :**
-```
-Coût = (100 - État actuel) × 500 EUR
-
-Exemple :
-État actuel : 65%
-Coût = (100 - 65) × 500 = 17,500 EUR
-```
-
-**Résultat :**
-```
-✅ Maintenance effectuée !
-Avion : F-GSKY
-État : 65% → 100%
-Coût : 17,500 EUR
-```
-
-**💡 Astuce :** Maintenez vos avions avant qu'ils tombent sous 50% (deviennent inutilisables).
+- **Carburant** : payé à chaque vol, dans le calcul de la recette du vol (carburant consommé × prix au kg de `VARIABLES_CONFIG`, clé `prix_litre_essence`, nom historique).
+- **Maintenance** : le cron `scripts/maintenance.php` met en maintenance un avion dont l'état passe sous 10 %, ou après un crash (3 jours), et enregistre la dépense (`cout_maintenance` du type d'appareil, multiplié par `multiplicateur_crash` après un crash).
+- **Vol de contrôle** : un avion qui sort de maintenance doit faire un vol de contrôle. Le bouton « Contrôle OK » de la flotte le remet en service sans ce vol (état 100 %).
 
 ### Types d'Appareils
 
@@ -732,14 +693,13 @@ Coût : 17,500 EUR
 
 | Champ | Exemple | Description |
 |-------|---------|-------------|
-| **Nom** | Cessna 172 Skyhawk | Nom commercial |
-| **Catégorie** | Monomoteur | Monomoteur / Bimoteur / Turboprop / Jet |
-| **Capacité fret** | 200 kg | Charge utile maximum |
-| **Capacité carburant** | 200 kg | Réservoir total |
+| **Nom** | Cessna 172 Skyhawk | Nom du type (`fleet_type`) |
+| **Catégorie** | Monomoteur | Catégorie de l'appareil, utilisée dans le calcul des recettes |
 | **Coût horaire** | 100 EUR/h | Coût d'utilisation par heure de vol |
-| **Vitesse croisière** | 120 kt | Vitesse typique |
-| **Consommation moyenne** | 30 kg/h | Fuel consommé par heure |
-| **Image** | (upload) | Photo de l'appareil (optionnel) |
+| **Prix de l'appareil** | 150 000 EUR | Prix d'achat (la revente rapporte 90 % de ce prix) |
+| **Coût de maintenance** | 5 000 EUR | Dépense à chaque entrée en maintenance |
+
+Le site ne connaît ni la capacité fret ni la capacité carburant d'un appareil (corrigé le 09/12/2026).
 
 **💡 Impact de la catégorie sur les revenus :**
 - **Monomoteur** : 5 EUR/kg/1000NM

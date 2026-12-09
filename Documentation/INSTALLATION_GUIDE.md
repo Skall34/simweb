@@ -501,13 +501,12 @@ if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') {
 mysql -u va_user -p va_database
 ```
 
-**Insérer variables de configuration :**
+**Variables de configuration :**
 ```sql
-INSERT INTO VARIABLES_CONFIG (cle, valeur, description, type) VALUES
-('prix_litre_essence', '0.88', 'Prix du carburant au kg en EUR (nom historique)', 'float'),
-('assurance_base_mois', '500', 'Assurance mensuelle de base en EUR', 'int'),
-('salaire_base_heure', '50', 'Salaire de base par heure de vol en EUR', 'int'),
-('taux_interet_credit', '3.5', 'Taux d''intérêt annuel pour crédits (%)', 'float');
+-- Les variables (prix_litre_essence, taux_assurance, multiplicateur_crash, prix_fret_kg_*...)
+-- sont déjà créées par 01_Main_Database.sql. Table à deux colonnes : nom, valeur (corrigé le 09/12/2026).
+-- Pour changer une valeur : page Admin > Variables, ou par exemple
+UPDATE VARIABLES_CONFIG SET valeur = '0.88' WHERE nom = 'prix_litre_essence';  -- prix du carburant au kg en EUR (nom historique)
 ```
 
 **Créer grades par défaut :**
