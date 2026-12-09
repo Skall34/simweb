@@ -15,6 +15,8 @@
  3. Formate et nettoie les données reçues.
  4. Contrôles métier : validité des données, existence du pilote et de l'avion, détection doublons.
  5. Met à jour le fret, la flotte, les finances, le carnet de vol, et l'usure.
+    Après l'enregistrement (commit) : libère l'avion resté « en vol » si le flying=0 de SimAddon s'est perdu
+    (libererAvionArrive, 09/12/2026 ; jamais d'erreur renvoyée à SimAddon pour cette étape).
  6. Logue chaque étape et erreur dans le fichier log.
  7. Retourne une réponse JSON indiquant le succès ou l'erreur.
  8. Après la réponse seulement (lot 3, 07/12/2026) : mail au pilote (vol enregistré ou rejeté, dans sa langue, sauf case
@@ -288,6 +290,11 @@ try {
     }
 
     $pdo->commit();
+
+    // 14b. Vol enregistré : l'avion n'est plus en vol, même si le flying=0 de SimAddon s'est perdu (09/12/2026).
+    // Après le commit : une erreur ici ne peut ni annuler le vol ni changer la réponse (tracée seulement).
+    // function_exists : si ce fichier arrive en prod avant includes/fonctions_importer_vol.php, le vol reste accepté
+    if (function_exists('libererAvionArrive')) libererAvionArrive($pdo, $immat, $callsign, $departure_icao, $logFile);
 
     // 15. Envoi du mail recapitulatif enrichi
     if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {

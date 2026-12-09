@@ -1634,7 +1634,7 @@ Coût total maintenance : 1 000,00 €
     'doc_importer_etape4_text3' => 'Calcule le coût du vol (voir',
     'doc_importer_etape4_text3_link' => 'calcul du revenu net',
     'doc_importer_etape4_text4' => 'Ajoute le vol au carnet de vol général avec le coût calculé.',
-    'doc_importer_etape4_text5' => 'Met à jour la flotte (localisation, fuel, dernier utilisateur).',
+    'doc_importer_etape4_text5' => 'Met à jour la flotte (localisation, fuel, dernier utilisateur), puis remet l\'avion au sol s\'il était encore « en vol » (message de fin de vol de SimAddon perdu), sauf si un autre pilote a un vol en cours sur cet avion. Cette étape vient après l\'enregistrement du vol : une erreur ici ne l\'annule pas.',
     'doc_importer_etape4_text6' => 'Met à jour les finances et la balance commerciale.',
     'doc_importer_etape4_text7' => 'Ajoute la recette dans',
     'doc_importer_etape4_text8' => 'Applique l\'usure à l\'avion selon la note.',

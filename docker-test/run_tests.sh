@@ -1810,6 +1810,101 @@ check_eq "RP4d compteur register (IP) : 2 envois (refusé + réussi)" "2" "$(sq 
 check_eq "RP4e compteur register_global : 1 inscription" "1" "$(sq "SELECT attempts FROM rate_limits WHERE action='register_global' AND ip='*'")"
 sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
 
+echo "== 32. Avions restés « en vol » : libérés à l'arrivée du vol (09/12/2026) =="
+# Cas réel : F-HGCO, F-GNEO, F-GZCN libérés à la main le 06/12 (flying=0 de SimAddon perdu ; leurs vols étaient arrivés).
+# Autonome : TEST02 et les jetons recréés s'ils manquent. Avions F-TEST1 à F-TEST3.
+sq "INSERT INTO PILOTES (callsign, grade_id, password, prenom, nom, email, admin, actif) SELECT 'TEST02',1,'x','Paul','Test','test2@localhost.local',0,1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM PILOTES WHERE callsign='TEST02')"
+P32A=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'"); P32B=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST02'")
+sq "DELETE FROM simaddon_tokens WHERE token IN ('token-32a','token-32b'); INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($P32A,'token-32a',NULL), ($P32B,'token-32b',NULL)"
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, reservee=0, actif=1 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3')"
+st32(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_update_status.php" --data "callsign=$1" --data "plane=$2" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" --data "flying=$3" --data "latitude=45.5" --data "longitude=4.5" --data "session_token=$4"; }
+vol32(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=$1" --data "immatriculation=$2" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" --data "departure_fuel=$5" --data "arrival_fuel=400" --data "departure_time=$4T10:00" --data "arrival_time=$4T11:00" --data "payload=0" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=$3"; }
+ev32(){ sq "SELECT en_vol FROM FLOTTE WHERE immat='$1'"; }
+lv32(){ sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='$1'"; }
+# nl32 <immat> : nombre de traces « libéré » de cet avion pour TEST01 (avant/après une requête, pas les dernières lignes)
+nl32(){ grep -cF "Avion $1 libere (en_vol = 0) a l'arrivee du vol de TEST01" ../scripts/logs/importer_vol_direct.log 2>/dev/null; }
+# Arrivée du vol (SimAddon) : l'avion est libéré même si le flying=0 de fin de vol s'est perdu
+st32 TEST01 F-TEST1 1 token-32a >/dev/null
+check_eq "AV1a avant l'arrivée : F-TEST1 en vol" "1" "$(ev32 F-TEST1)"
+N32=$(nl32 F-TEST1)
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-21 521); check_in "AV1 vol reçu sans flying=0 avant -> succès" '"status":"success"' "$r"
+check_eq "AV1b F-TEST1 libéré (en_vol = 0)" "0" "$(ev32 F-TEST1)"
+check_eq "AV1c vol en cours de TEST01 retiré de la carte" "0" "$(lv32 TEST01)"
+check_eq "AV1d libération tracée (une ligne de plus)" "$((N32+1))" "$(nl32 F-TEST1)"
+# Cas normal : flying=0 bien reçu avant le vol, rien à libérer, pas de trace
+st32 TEST01 F-TEST1 1 token-32a >/dev/null; st32 TEST01 F-TEST1 0 token-32a >/dev/null
+N32=$(nl32 F-TEST1)
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-25 525); check_in "AV2 flying=0 reçu avant : vol accepté" '"status":"success"' "$r"
+check_eq "AV2b F-TEST1 au sol" "0" "$(ev32 F-TEST1)"
+check_eq "AV2c rien à libérer : pas de nouvelle trace" "$N32" "$(nl32 F-TEST1)"
+# Renvoi d'un ancien vol pendant qu'un autre pilote vole cet avion : on n'y touche pas
+st32 TEST02 F-TEST2 1 token-32b >/dev/null
+r=$(vol32 TEST01 F-TEST2 token-32a 2026-06-22 522); check_in "AV3 TEST01 renvoie un ancien vol sur F-TEST2 que TEST02 vole -> succès" '"status":"success"' "$r"
+check_eq "AV3b F-TEST2 reste en vol (TEST02)" "1" "$(ev32 F-TEST2)"
+check_eq "AV3c vol en cours de TEST02 gardé" "1" "$(lv32 TEST02)"
+# Le pilote vole un autre avion pendant que son ancien vol arrive (Flightbook) : son vol en cours est gardé
+st32 TEST01 F-TEST3 1 token-32a >/dev/null
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-23 523); check_in "AV4 TEST01 en vol sur F-TEST3 renvoie un vol de F-TEST1 -> succès" '"status":"success"' "$r"
+check_eq "AV4b F-TEST3 reste en vol" "1" "$(ev32 F-TEST3)"
+check_eq "AV4c vol en cours de TEST01 (F-TEST3) gardé" "1" "$(lv32 TEST01)"
+# Doublon renvoyé depuis le Flightbook alors que le pilote revole le même avion : vol refusé, avion pas libéré
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3')"
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-24 524); check_in "AV5 premier envoi accepté" '"status":"success"' "$r"
+st32 TEST01 F-TEST1 1 token-32a >/dev/null
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-24 524); not_in "AV5b doublon : pas de succès" '"status":"success"' "$r"
+check_eq "AV5c doublon refusé : avion toujours en vol" "1" "$(ev32 F-TEST1)"
+check_eq "AV5d doublon refusé : vol en cours gardé" "1" "$(lv32 TEST01)"
+# Saisie manuelle sur le site (vraie page) : l'avion est libéré aussi
+CJ32=$(mktemp)
+curl -s -c "$CJ32" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+D32=$(date -d '-1 day' +%Y-%m-%d)
+r=$(curl -s -b "$CJ32" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+  --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR2" --data-urlencode "departure_fuel=500" --data-urlencode "arrival_fuel=400" \
+  --data-urlencode "departure_datetime=${D32}T13:00" --data-urlencode "arrival_datetime=${D32}T14:00" --data-urlencode "payload=0" \
+  --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre")
+check_in "AV6 saisie manuelle : vol accepté" "Vol ajouté avec succès" "$r"
+check_eq "AV6b saisie manuelle : F-TEST1 libéré" "0" "$(ev32 F-TEST1)"
+check_eq "AV6c saisie manuelle : vol en cours retiré" "0" "$(lv32 TEST01)"
+# (testeur) Admin TEST01 saisit le vol de TEST02, resté « en vol » sur F-TEST2, pendant que lui-même vole F-TEST3
+# même aéroport de départ que les statuts (st32 : DEP1), sinon le vol saisi n'est pas le vol en cours
+sm32(){ curl -s -b "$CJ32" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=$1" --data-urlencode "immatriculation=$2" \
+  --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR2" --data-urlencode "departure_fuel=$4" --data-urlencode "arrival_fuel=400" \
+  --data-urlencode "departure_datetime=${D32}T$3" --data-urlencode "arrival_datetime=${D32}T23:00" --data-urlencode "payload=0" \
+  --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre"; }
+st32 TEST02 F-TEST2 1 token-32b >/dev/null; st32 TEST01 F-TEST3 1 token-32a >/dev/null
+r=$(sm32 TEST02 F-TEST2 15:00 530); check_in "AV7 admin saisit le vol de TEST02 : accepté" "Vol ajouté avec succès" "$r"
+check_eq "AV7b F-TEST2 (TEST02) libéré" "0" "$(ev32 F-TEST2)"
+check_eq "AV7c vol en cours de TEST02 retiré" "0" "$(lv32 TEST02)"
+check_eq "AV7d vol en cours de l'admin (F-TEST3) gardé" "1" "$(lv32 TEST01)"
+check_eq "AV7e F-TEST3 de l'admin reste en vol" "1" "$(ev32 F-TEST3)"
+# (testeur) Vols rejetés (pas un doublon : consommation nulle) : l'avion reste en vol, comme avant
+st32 TEST02 F-TEST2 1 token-32b >/dev/null
+r=$(sm32 TEST02 F-TEST2 16:00 400); not_in "AV8 saisie manuelle rejetée (conso 0)" "Vol ajouté avec succès" "$r"
+check_eq "AV8b saisie rejetée : F-TEST2 toujours en vol" "1" "$(ev32 F-TEST2)"
+check_eq "AV8c saisie rejetée : vol en cours de TEST02 gardé" "1" "$(lv32 TEST02)"
+r=$(vol32 TEST02 F-TEST2 token-32b 2026-06-27 400); check_in "AV8d SimAddon : vol rejeté en HTTP 422" "HTTP422" "$r"
+check_eq "AV8e SimAddon rejeté : F-TEST2 toujours en vol" "1" "$(ev32 F-TEST2)"
+check_eq "AV8f SimAddon rejeté : vol en cours gardé" "1" "$(lv32 TEST02)"
+# (testeur) Erreur pendant la libération (table Live_FLIGHTS absente) : le vol reste accepté et SimAddon reçoit un succès
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=1 WHERE immat='F-TEST1'; RENAME TABLE Live_FLIGHTS TO Live_FLIGHTS_av9"
+r=$(vol32 TEST01 F-TEST1 token-32a 2026-06-28 528)
+sq "RENAME TABLE Live_FLIGHTS_av9 TO Live_FLIGHTS"
+check_in "AV9 erreur de libération : vol accepté (succès)" '"status":"success"' "$r"
+check_in "AV9b erreur de libération : HTTP 200" "HTTP200" "$r"
+check_eq "AV9c vol bien enregistré au carnet" "1" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P32A AND fuel_depart=528")"
+check_in "AV9d erreur tracée" "[libererAvionArrive] ERREUR liberation de F-TEST1" "$(tail -n 30 ../scripts/logs/importer_vol_direct.log)"
+# Ancien vol (autre départ) renvoyé pendant que le pilote revole le MÊME avion (testeur, 09/12/2026) : vol en cours gardé.
+# En 6.1.x, SimAddon ne renverrait pas son statut avant la fin du vol : l'avion paraîtrait libre tout le vol.
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3')"
+st32 TEST01 F-TEST1 1 token-32a >/dev/null
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP2" --data "arrival_icao=$ARR2" \
+  --data "departure_fuel=529" --data "arrival_fuel=400" --data "departure_time=2026-06-29T10:00" --data "arrival_time=2026-06-29T11:00" --data "payload=0" --data "note_du_vol=8" --data "mission=Vol%20Libre" --data "session_token=token-32a")
+check_in "AV10 ancien vol (départ $DEP2) renvoyé pendant le vol en cours (départ $DEP1) : accepté" '"status":"success"' "$r"
+check_eq "AV10b F-TEST1 reste en vol" "1" "$(ev32 F-TEST1)"
+check_eq "AV10c vol en cours de TEST01 gardé sur la carte" "1" "$(lv32 TEST01)"
+rm -f "$CJ32"
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET en_vol=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3'); DELETE FROM simaddon_tokens WHERE token IN ('token-32a','token-32b')"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -1633,7 +1633,7 @@ Total maintenance cost: 1,000.00 €
     'doc_importer_etape4_text3' => 'Calculates flight cost (see',
     'doc_importer_etape4_text3_link' => 'net revenue calculation',
     'doc_importer_etape4_text4' => 'Adds flight to general flight log with calculated cost.',
-    'doc_importer_etape4_text5' => 'Updates fleet (location, fuel, last user).',
+    'doc_importer_etape4_text5' => 'Updates fleet (location, fuel, last user), then sets the aircraft back on the ground if it was still "in flight" (SimAddon end-of-flight message lost), unless another pilot has a flight in progress on it. This step runs after the flight is recorded: an error here does not cancel it.',
     'doc_importer_etape4_text6' => 'Updates finances and commercial balance.',
     'doc_importer_etape4_text7' => 'Adds revenue to',
     'doc_importer_etape4_text8' => 'Applies wear to aircraft according to rating.',

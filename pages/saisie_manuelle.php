@@ -233,6 +233,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     if (function_exists('mettreAJourFlotte')) mettreAJourFlotte($immat, $arrival_fuel, $callsign, $arrival_icao, $logFile);
+                    // Vol enregistré : l'avion n'est plus en vol (09/12/2026, ne lève jamais d'exception)
+                    if (function_exists('libererAvionArrive')) libererAvionArrive($pdo, $immat, $callsign, $departure_icao, $logFile);
                     if (function_exists('mettreAJourFinances')) mettreAJourFinances($immat, $cout_vol, $logFile);
                     if (function_exists('mettreAJourRecettes')) {
                         $commentaire_recette = "Vol importé manuellement : $departure_icao -> $arrival_icao, pilote: $callsign, immat: $immat";

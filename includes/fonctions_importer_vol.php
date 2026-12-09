@@ -17,6 +17,7 @@
  - remplirCarnetVolGeneral : Insère un vol dans le carnet général.
  - mettreAJourFinances : Met à jour les recettes d'un appareil.
  - mettreAJourFlotte : Met à jour l'état et la localisation d'un appareil.
+ - libererAvionArrive : Vol enregistré : retire le vol en cours du pilote et remet l'avion « au sol » (en_vol = 0).
  - deduireUsure : Applique l'usure selon la note du vol.
  - rejeterVolDirect : Insère un vol rejeté (SimAddon, saisie manuelle), sans mail.
  - progressionGrade : Heures de vol du pilote et grade suivant (même règle que le cron des promotions).
@@ -446,6 +447,43 @@ function mettreAJourFlotte($immat, $fuel_arr, $callsign, $arrivee, $logFile = nu
         error_log("[mettreAJourFlotte] ❌ ERREUR SQL: " . $e->getMessage());
         throw $e;
     }
+}
+
+/**
+ * Libère l'avion d'un vol enregistré (09/12/2026). Avant, seul le message de fin de vol de SimAddon
+ * (api_update_status.php, flying=0) remettait FLOTTE.en_vol à 0 ; quand il se perdait, l'avion restait « en vol »
+ * jusqu'à une libération à la main dans l'admin de la flotte (F-HGCO, F-GNEO, F-GZCN le 06/12, tous avec un vol arrivé).
+ * Retire le vol en cours de CE pilote sur CET avion parti du MÊME aéroport (Live_FLIGHTS), puis libère l'avion sauf
+ * si un vol est encore en cours dessus. Un ancien vol renvoyé (Flightbook, autre départ) pendant que le pilote revole
+ * cet avion ne touche donc pas à son vol en cours (testeur, 09/12/2026 : en 6.1.x, SimAddon ne le renverrait pas avant
+ * la fin du vol). À appeler APRÈS l'enregistrement du vol (après commit() dans l'import SimAddon) :
+ * ne lève jamais d'exception, une erreur est tracée et le vol reste enregistré.
+ * @return bool true si l'avion a été libéré (il était « en vol »)
+ */
+function libererAvionArrive($pdo, $immat, $callsign, $depart, $logFile = null): bool {
+    if ($logFile === null) {
+        $logFile = dirname(__DIR__) . '/scripts/logs/import_vol.log';
+    }
+    if (!$immat || !$callsign || !$depart) {
+        return false;
+    }
+    try {
+        $pdo->prepare("DELETE FROM Live_FLIGHTS WHERE Callsign = :callsign AND Avion = :immat AND ICAO_Dep = :depart")
+            ->execute(['callsign' => $callsign, 'immat' => $immat, 'depart' => strtoupper($depart)]);
+        $libere = $pdo->prepare("
+            UPDATE FLOTTE SET en_vol = 0
+            WHERE immat = :immat AND en_vol <> 0
+              AND NOT EXISTS (SELECT 1 FROM Live_FLIGHTS lf WHERE lf.Avion = :immat_live)
+        ");
+        $libere->execute(['immat' => $immat, 'immat_live' => $immat]);
+        if ($libere->rowCount() > 0) {
+            logMsg("[libererAvionArrive] Avion $immat libere (en_vol = 0) a l'arrivee du vol de $callsign", $logFile);
+            return true;
+        }
+    } catch (\Throwable $e) {
+        logMsg("[libererAvionArrive] ERREUR liberation de $immat (vol garde) : " . $e->getMessage(), $logFile);
+    }
+    return false;
 }
 
 /**

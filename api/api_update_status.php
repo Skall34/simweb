@@ -30,6 +30,8 @@
  Fonctionnement :
  - Si flying=1 : INSERT ou UPDATE dans Live_FLIGHTS + en_vol=1 dans FLOTTE
  - Si flying=0 : DELETE de Live_FLIGHTS + en_vol=0 dans FLOTTE
+ - Filet (09/12/2026) : si ce flying=0 se perd, l'arrivée du vol libère aussi l'avion
+   (libererAvionArrive dans includes/fonctions_importer_vol.php, import SimAddon et saisie manuelle).
 
  Utilisation :
  - Appelé en continu par SimAddon pour tracker les positions des avions.

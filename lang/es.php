@@ -1636,7 +1636,7 @@ Costo total mantenimiento: 1.000,00 €
     'doc_importer_etape4_text3' => 'Calcula el costo del vuelo (ver',
     'doc_importer_etape4_text3_link' => 'cálculo de ingresos netos',
     'doc_importer_etape4_text4' => 'Agrega el vuelo al registro de vuelo general con el costo calculado.',
-    'doc_importer_etape4_text5' => 'Actualiza la flota (ubicación, combustible, último usuario).',
+    'doc_importer_etape4_text5' => 'Actualiza la flota (ubicación, combustible, último usuario) y vuelve a poner el avión en tierra si seguía «en vuelo» (mensaje de fin de vuelo de SimAddon perdido), salvo si otro piloto tiene un vuelo en curso con este avión. Este paso se realiza después de registrar el vuelo: un error aquí no lo anula.',
     'doc_importer_etape4_text6' => 'Actualiza las finanzas y el balance comercial.',
     'doc_importer_etape4_text7' => 'Agrega los ingresos en',
     'doc_importer_etape4_text8' => 'Aplica desgaste a la aeronave según la calificación.',
