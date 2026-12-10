@@ -1545,6 +1545,13 @@ L28=../scripts/logs/importer_vol_direct.log; LM28=../scripts/logs/importer_vol_m
 marque(){ wc -l < "$1" > _mk28 2>/dev/null || echo 0 > _mk28; }
 attendre_log(){ local mk; mk=$(cat _mk28 2>/dev/null || echo 0); for i in $(seq 1 20); do tail -n +$((mk+1)) "$1" 2>/dev/null | grep -qF -- "$2" && return 0; sleep 0.5; done; return 1; }
 ml(){ [ -s "_mail_vols/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_vols/rcpt_$1.eml" "$2" 2>&1 | tr -d '\r'; }
+# Mails de TEST28 seulement : un mail tardif d'une autre section (vols de la section 20, réessayés en arrière-plan ~30 s)
+# peut arriver sur ce serveur et faussait VR3, VR4 et VL1 (09/12/2026).
+# recus28 : destinataires des mails de TEST28 ; adm28 <partie> : dernier mail admin qui parle de TEST28
+recus28(){ local f d; for f in $(ls _mail_vols/tous_*.eml 2>/dev/null); do
+  d=${f##*/tous_????_}; d=${d%.eml}; if [ "$d" = pilote28 ] || python -I lire_mail.py "$f" sujet 2>&1 | grep -qF TEST28; then echo "$d"; fi; done; }
+adm28(){ local f; for f in $(ls -r _mail_vols/tous_*_admin.eml 2>/dev/null); do
+  python -I lire_mail.py "$f" sujet 2>&1 | grep -qF TEST28 && { python -I lire_mail.py "$f" "$1" 2>&1 | tr -d '\r'; return; }; done; }
 rapide(){ awk -v t="$1" 'BEGIN{ exit !(t+0 < 5) }' && echo oui || echo "non ($1 s)"; }
 # Pilote non admin TEST28 (jeton tok-28), grades de test au-dessus des grades existants
 sq "DELETE FROM simaddon_tokens WHERE token='tok-28'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST28'); DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; DELETE FROM PILOTES WHERE callsign='TEST28'; DELETE FROM GRADES WHERE id IN (99281,99282)"
@@ -1583,18 +1590,18 @@ check_in "VR1 vol rejeté : HTTP 422, message inchangé" '422' "${r%% *}"
 check_in "VR1b message du rejet inchangé" '"status":"error","message":"Note du vol invalide (0) pour le vol' "$r"
 attendre_log $L28 "SUCCESS: Mail pilote envoye (vol rejete) - pilote_id: $PID28"
 check_in "VR2 mail pilote : raison telle quelle" "Note du vol invalide (0) pour le vol" "$(ml pilote28 html)"
-check_eq "VR3 mail admin en HTML, nouvel objet" "multipart/alternative|[SimWeb] Vol rejeté : TEST28 $DEP1 → $ARR1" "$(ml admin type)|$(ml admin sujet)"
+check_eq "VR3 mail admin en HTML, nouvel objet" "multipart/alternative|[SimWeb] Vol rejeté : TEST28 $DEP1 → $ARR1" "$(adm28 type)|$(adm28 sujet)"
 # --- doublon (renvoi après un faux échec) : seul l'admin est prévenu
 rm -f _mail_vols/*.eml
 r=$(vol28 1234 8)
 attendre_log $L28 "Mail pilote non envoye (doublon) - callsign: TEST28"
-check_eq "VR4 doublon : pas de mail au pilote, seul l'admin en reçoit un" "rcpt_admin.eml" "$(ls _mail_vols/ | grep rcpt_ | tr '\n' ' ' | sed 's/ $//')"
+check_eq "VR4 doublon : pas de mail au pilote, seul l'admin en reçoit un" "admin" "$(recus28 | tr '\n' ' ' | sed 's/ $//')"
 # --- limite : plus de 5 rejets dans l'heure, plus aucun mail pour ce pilote (5 rejets posés en base, puis un 6e)
 sq "DELETE FROM VOLS_REJETES WHERE callsign='TEST28'; INSERT INTO VOLS_REJETES (acars_id, callsign, date_rejet) VALUES (0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW()),(0,'TEST28',NOW())"
 rm -f _mail_vols/*.eml
 r=$(vol28 3106 0)
 attendre_log $L28 "Mails du vol rejete non envoyes (plus de 5 rejets en une heure) - callsign: TEST28"
-check_eq "VL1 6e rejet de l'heure : 422 renvoyé, aucun mail, tracé" "422-0-0" "${r%% *}-$?-$(ls _mail_vols/*.eml 2>/dev/null | wc -l | tr -d ' ')"
+check_eq "VL1 6e rejet de l'heure : 422 renvoyé, aucun mail, tracé" "422-0-0" "${r%% *}-$?-$(recus28 | wc -l | tr -d ' ')"
 sq "DELETE FROM VOLS_REJETES WHERE callsign='TEST28'"
 
 # --- saisie manuelle : un pilote ne saisit que ses propres vols ; un admin, ceux de tous
