@@ -63,6 +63,7 @@ function mettreAJourDepenses($montant, $reference_id = null, $immat = '', $calls
     global $pdo, $logFile;
     $date = date('Y-m-d H:i:s');
     $reference_type = $type;
+    // Format lu par sqlCoutMaintenanceAvion() (« Pilote: SYSTEM, » = crash facturé par le cron) : ne pas le changer
     $comment = "Immat: $immat, Pilote: $callsign, Type: $type";
     if ($commentaire) {
         $comment .= ' | ' . $commentaire;

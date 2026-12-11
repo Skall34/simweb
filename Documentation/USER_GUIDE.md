@@ -677,7 +677,7 @@ Valeur revente : 150,000 × 0.9 − 40,000 = 95,000 EUR
 Il n'y a ni bouton « Faire le plein » ni bouton « Maintenance » dans la flotte (corrigé le 09/12/2026) :
 
 - **Carburant** : payé à chaque vol, dans le calcul de la recette du vol (carburant consommé × prix au kg de `VARIABLES_CONFIG`, clé `prix_litre_essence`, nom historique).
-- **Maintenance** : le cron `scripts/maintenance.php` met en maintenance un avion dont l'état passe sous 10 %, ou après un crash (3 jours), et enregistre la dépense (`cout_maintenance` du type d'appareil, multiplié par `multiplicateur_crash` après un crash).
+- **Maintenance** : le cron `scripts/maintenance.php` met en maintenance un avion dont l'état passe sous 10 %, ou après un crash (3 jours), et enregistre la dépense (`cout_maintenance` du type d'appareil). Après un crash, la dépense vaut `cout_maintenance` × `multiplicateur_crash` × 10 % (l'assurance paie 90 %) : elle est enregistrée dès l'arrivée du vol envoyé par SimAddon, ou par ce cron pour un crash saisi autrement.
 - **Vol de contrôle** : un avion qui sort de maintenance doit faire un vol de contrôle. Le bouton « Contrôle OK » de la flotte le remet en service sans ce vol (état 100 %).
 
 ### Types d'Appareils

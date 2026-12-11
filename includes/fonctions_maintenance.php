@@ -6,9 +6,46 @@
 
  Description :
  Fonctions partagées pour la gestion de la maintenance des appareils.
- Utilisé par scripts/maintenance.php et api/api_import_vol_direct.php.
+ Utilisé par scripts/maintenance.php, api/api_import_vol_direct.php et pages/tresorier.php.
 -------------------------------------------------------------
 */
+
+/**
+ * Part de la maintenance crash à la charge de la compagnie : l'assurance prend en charge 90 %
+ * (comme pour le coût appareil du vol crashé, includes/calcul_cout.php). JF, 11/12/2026.
+ */
+const PART_COMPAGNIE_CRASH = 0.10;
+
+/**
+ * Coût de la maintenance crash payé par la compagnie, après l'assurance.
+ * Seul calcul du montant : l'import d'un vol (api_import_vol_direct.php) et le cron maintenance.php l'utilisent.
+ *
+ * @param float $cout_maintenance     Coût de maintenance du type d'appareil (FLEET_TYPE.cout_maintenance)
+ * @param float $multiplicateur_crash Multiplicateur crash (VARIABLES_CONFIG.multiplicateur_crash)
+ * @return float Montant à la charge de la compagnie, arrondi au centime
+ */
+function coutMaintenanceCrash($cout_maintenance, $multiplicateur_crash) {
+    return round((float)$cout_maintenance * (float)$multiplicateur_crash * PART_COMPAGNIE_CRASH, 2);
+}
+
+/**
+ * Expression SQL : total des dépenses de maintenance d'un appareil (usure, rétro, crash).
+ * La maintenance crash est rangée de deux façons dans finances_depenses.reference_id :
+ * - par le cron maintenance.php (pilote SYSTEM) : id de l'appareil ;
+ * - par l'import d'un vol (api_import_vol_direct.php) : id du vol (admin_annulation_vol.php s'en sert
+ *   pour rembourser le crash d'un vol annulé). Ce crash compte pour l'appareil du vol, si le vol n'est pas annulé.
+ *
+ * @param string $alias Alias SQL de la table FLOTTE dans la requête appelante (ex. 'f')
+ * @return string Expression SQL (COALESCE(...), jamais NULL)
+ */
+function sqlCoutMaintenanceAvion($alias = 'f') {
+    $a = preg_replace('/[^A-Za-z0-9_]/', '', $alias);
+    return "COALESCE((SELECT SUM(fdm.montant) FROM finances_depenses fdm WHERE"
+        . " (fdm.reference_id = $a.id AND (fdm.type IN ('maintenance', 'maintenance_retro')"
+        . " OR (fdm.type = 'maintenance_crash' AND fdm.commentaire LIKE '%Pilote: SYSTEM,%')))"
+        . " OR (fdm.type = 'maintenance_crash' AND fdm.commentaire NOT LIKE '%Pilote: SYSTEM,%'"
+        . " AND fdm.reference_id IN (SELECT cdm.id FROM CARNET_DE_VOL_GENERAL cdm WHERE cdm.appareil_id = $a.id AND cdm.annule = 0))), 0)";
+}
 
 /**
  * Enregistre une entrée dans MAINTENANCES_LOG.

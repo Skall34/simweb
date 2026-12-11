@@ -277,10 +277,10 @@ try {
             $stmtMaint->execute(['id' => $avionCrashId]);
             logMsg("[api_import_vol_direct] ❌ CRASH — $immat mise en maintenance crash immédiate (×$multiplicateur_crash)", $logFile);
 
-            // Enregistrement du coût de maintenance crash
+            // Enregistrement du coût de maintenance crash (l'assurance en prend 90 %, 11/12/2026)
             if ($cout_maintenance_crash > 0) {
-                $cout_crash = round($cout_maintenance_crash * $multiplicateur_crash, 2);
-                $commentaire_crash = "Maintenance crash (×$multiplicateur_crash) — $immat ($type_nom_crash)";
+                $cout_crash = coutMaintenanceCrash($cout_maintenance_crash, $multiplicateur_crash);
+                $commentaire_crash = "Maintenance crash (×$multiplicateur_crash, assurance 90 %) — $immat ($type_nom_crash)";
                 mettreAJourDepenses($cout_crash, $vol_id, $immat, $callsign, 'maintenance_crash', $commentaire_crash);
                 logMsg("[api_import_vol_direct] Coût maintenance crash enregistré : {$cout_crash} € pour $immat (×$multiplicateur_crash)", $logFile);
                 // Enregistrement dans MAINTENANCES_LOG
@@ -319,7 +319,7 @@ try {
             $cout_crash_fmt = number_format(floatval($cout_crash), 2, ',', '');
             $body .= "\r\n/!\\ CRASH DETECTE /!\\\r\n";
             $body .= "L'appareil $immat_clean a ete place en maintenance crash immediate.\r\n";
-            $body .= "Cout maintenance crash (x$multiplicateur_crash) : {$cout_crash_fmt} EUR\r\n";
+            $body .= "Cout maintenance crash (x$multiplicateur_crash, assurance 90%) : {$cout_crash_fmt} EUR\r\n";
         }
         
         $body .= "\r\n\r\nCeci est un message automatique.\r\n";

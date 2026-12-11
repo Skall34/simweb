@@ -11,6 +11,10 @@
 require_once __DIR__ . '/../includes/require_login.php';
 require_once __DIR__ . '/../lang.php';
 require_once __DIR__ . '/../includes/db_connect.php';
+require_once __DIR__ . '/../includes/fonctions_maintenance.php';
+
+// Coût de maintenance par appareil : un crash envoyé par SimAddon est rangé par id de vol, pas d'avion (11/12/2026)
+$sqlCoutMaint = sqlCoutMaintenanceAvion('f');
 
 // =============================================
 // REQUÊTES DE DONNÉES
@@ -35,16 +39,16 @@ $dormeurs = $pdo->query($sql_dormeurs)->fetchAll(PDO::FETCH_ASSOC);
 $sql_rentables = "
     SELECT f.immat, ft.fleet_type AS type_nom, ft.cout_appareil,
            COALESCE(SUM(c.cout_vol), 0) AS recettes,
-           COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type IN ('maintenance', 'maintenance_crash', 'maintenance_retro')), 0) AS cout_maintenance,
+           $sqlCoutMaint AS cout_maintenance,
            COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'achat'), 0) AS cout_achat,
            COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'mensualite_credit'), 0) AS cout_credit,
            (COALESCE(SUM(c.cout_vol), 0) 
-            - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type IN ('maintenance', 'maintenance_crash', 'maintenance_retro')), 0)
+            - $sqlCoutMaint
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'achat'), 0)
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'mensualite_credit'), 0)
            ) AS profit_net,
            ROUND((COALESCE(SUM(c.cout_vol), 0) 
-            - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type IN ('maintenance', 'maintenance_crash', 'maintenance_retro')), 0)
+            - $sqlCoutMaint
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'achat'), 0)
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'mensualite_credit'), 0)
            ) / NULLIF(ft.cout_appareil, 0) * 100, 1) AS roi_pct,
@@ -63,11 +67,11 @@ $sql_gouffres = "
     SELECT f.immat, ft.fleet_type AS type_nom, f.etat, f.nb_maintenance,
            ft.cout_appareil, f.compteur_immo,
            COALESCE((SELECT SUM(cdvg.cout_vol) FROM CARNET_DE_VOL_GENERAL cdvg WHERE cdvg.appareil_id = f.id AND cdvg.annule = 0), 0) AS recettes,
-           COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type IN ('maintenance', 'maintenance_crash', 'maintenance_retro')), 0) AS cout_maintenance,
+           $sqlCoutMaint AS cout_maintenance,
            COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'achat'), 0) AS cout_achat,
            COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'mensualite_credit'), 0) AS cout_credit,
            (COALESCE((SELECT SUM(cdvg.cout_vol) FROM CARNET_DE_VOL_GENERAL cdvg WHERE cdvg.appareil_id = f.id AND cdvg.annule = 0), 0)
-            - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type IN ('maintenance', 'maintenance_crash', 'maintenance_retro')), 0)
+            - $sqlCoutMaint
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'achat'), 0)
             - COALESCE((SELECT SUM(fd.montant) FROM finances_depenses fd WHERE fd.reference_id = f.id AND fd.type = 'mensualite_credit'), 0)
            ) AS bilan_net

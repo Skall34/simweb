@@ -68,7 +68,7 @@ function coef_note($note) {
     if ($note === null || $note === '') return 1;
     $val = match((int)$note) {
         1 => 100,
-        2 => 50,
+        2 => 5, // incident grave : 50, dont l'assurance prend 90 % comme pour un crash (11/12/2026)
         3 => 1.8,
         4 => 1.6,
         5 => 1.4,

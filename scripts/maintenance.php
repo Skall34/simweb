@@ -9,7 +9,7 @@
  Il traite l'usure normale, la sortie de maintenance, et la maintenance après crash (3 jours).
  Chaque entrée en maintenance génère un coût financier :
  - Usure normale : cout_maintenance du type d'appareil (FLEET_TYPE)
- - Crash : cout_maintenance × multiplicateur_crash (VARIABLES_CONFIG)
+ - Crash : cout_maintenance × multiplicateur_crash (VARIABLES_CONFIG) × 10 % (l'assurance paie 90 %)
  Le coût est enregistré dans finances_depenses et impacte la balance commerciale.
  Les opérations et erreurs sont loguées dans scripts/logs/maintenance.log via logMsg().
 
@@ -150,13 +150,13 @@ try {
                     $count_entree++;
                     $entree_immat[] = $immat;
 
-                    // Coût financier maintenance crash (× multiplicateur)
+                    // Coût financier maintenance crash (× multiplicateur ; l'assurance en prend 90 %, 11/12/2026)
                     if ($cout_maintenance > 0) {
-                        $cout_crash = round($cout_maintenance * $multiplicateur_crash, 2);
-                        $commentaire = "Maintenance crash (×$multiplicateur_crash) — $immat ($type_nom)";
+                        $cout_crash = coutMaintenanceCrash($cout_maintenance, $multiplicateur_crash);
+                        $commentaire = "Maintenance crash (×$multiplicateur_crash, assurance 90 %) — $immat ($type_nom)";
                         mettreAJourDepenses($cout_crash, $id, $immat, 'SYSTEM', 'maintenance_crash', $commentaire);
                         $cout_total += $cout_crash;
-                        $details_couts[] = "$immat : " . number_format($cout_crash, 2, ',', ' ') . " € (crash ×$multiplicateur_crash)";
+                        $details_couts[] = "$immat : " . number_format($cout_crash, 2, ',', ' ') . " € (crash ×$multiplicateur_crash, assurance 90 %)";
                         logMsg("Coût maintenance crash enregistré : $cout_crash € pour $immat (×$multiplicateur_crash)", $logFile);
                         // Log dans MAINTENANCES_LOG
                         logMaintenance($pdo, $id, 'crash', (int)$etat, 0, $cout_crash, $commentaire, $logFile);

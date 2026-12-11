@@ -2157,6 +2157,69 @@ check_eq "NP8 nom ancien non modifié (tabulation) : pilote désactivé quand m�
 sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global'); DELETE FROM PILOTES WHERE callsign IN ('SKY9938','SKY9939') OR email LIKE 'np38%@example.invalid'"
 rm -f "$CJ38"
 
+echo "== 39. Crash : assurance 90 % sur la maintenance crash, note 2 à ×5, coût du crash sur le bon avion (11/12/2026) =="
+# Cas réel : crash de SKY2802 sur F-ONCR le 09/12, maintenance crash de 78 000 payée à 100 %. Autonome : jeton et avions remis à zéro ici.
+P39=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'")
+sq "DELETE FROM simaddon_tokens WHERE token='token-39'; INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($P39,'token-39',NULL)"
+sq "DELETE FROM VARIABLES_CONFIG WHERE nom='multiplicateur_crash'; INSERT INTO VARIABLES_CONFIG (nom, valeur) VALUES ('multiplicateur_crash','3')"
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, reservee=0, compteur_immo=0, actif=1 WHERE immat IN ('F-TEST1','F-TEST2')"
+A39_1=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TEST1'"); A39_2=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TEST2'")
+# repart de zéro pour ces deux avions : dépenses de maintenance par id d'avion ou par vol de l'avion
+sq "DELETE FROM finances_depenses WHERE type IN ('maintenance','maintenance_crash','maintenance_retro') AND (reference_id IN ($A39_1,$A39_2) OR reference_id IN (SELECT id FROM CARNET_DE_VOL_GENERAL WHERE appareil_id IN ($A39_1,$A39_2)))"
+# Crash envoyé par SimAddon (F-TEST1, Cessna 172, cout_maintenance 500) : 500 × 3 × 10 % = 150,00
+r=$(curl -s -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+  --data "departure_fuel=539" --data "arrival_fuel=400" --data "departure_time=2026-07-01T10:00" --data "arrival_time=2026-07-01T11:00" --data "payload=0" --data "note_du_vol=1" --data "mission=Vol%20Libre" --data "session_token=token-39")
+check_in "CR1 crash envoyé par SimAddon : vol accepté" '"status":"success"' "$r"
+V39=$(sq "SELECT id FROM CARNET_DE_VOL_GENERAL WHERE appareil_id=$A39_1 AND fuel_depart=539 AND note_du_vol=1 ORDER BY id DESC LIMIT 1")
+check_eq "CR2 maintenance crash à 10 % (assurance 90 %) : 500 × 3 × 0,1" "150.00" "$(sq "SELECT montant FROM finances_depenses WHERE type='maintenance_crash' AND reference_id=$V39")"
+check_in "CR3 libellé de la dépense : assurance indiquée" "assurance 90 %" "$(sq "SELECT commentaire FROM finances_depenses WHERE type='maintenance_crash' AND reference_id=$V39")"
+check_eq "CR3b même coût dans l'historique de maintenance de l'avion" "150.00" "$(sq "SELECT cout FROM MAINTENANCES_LOG WHERE appareil_id=$A39_1 AND type_maintenance='crash' ORDER BY id DESC LIMIT 1")"
+# Crash enregistré autrement (saisie manuelle) : le cron de nuit facture la maintenance crash (F-TEST2, PA-44, 1500) : 1500 × 3 × 10 % = 450,00
+sq "UPDATE FLOTTE SET status=2, compteur_immo=0, etat=0 WHERE id=$A39_2"
+timeout 60 docker exec -e SIMWEB_MAIL_SUMMARY=0 simweb-web-test sh -c 'cd /var/www/html && php scripts/maintenance.php' >/dev/null 2>&1
+check_eq "CR4 cron maintenance : crash à 10 % (assurance 90 %) : 1500 × 3 × 0,1" "450.00" "$(sq "SELECT montant FROM finances_depenses WHERE type='maintenance_crash' AND reference_id=$A39_2 ORDER BY id DESC LIMIT 1")"
+check_in "CR4b libellé du cron : assurance indiquée" "assurance 90 %" "$(sq "SELECT commentaire FROM finances_depenses WHERE type='maintenance_crash' AND reference_id=$A39_2 ORDER BY id DESC LIMIT 1")"
+# Note 2 : coût appareil ×5 (au lieu de ×50, plus cher qu'un crash à ×10)
+php39(){ docker exec -i simweb-web-test sh -c 'cd /var/www/html && php'; }
+check_eq "CR5 coef_note(2) = 5, crash (note 1) toujours ×10" "5 10" "$(printf '%s' '<?php require "includes/calcul_cout.php"; $d2 = calculerDetailRevenuVol(0, "01:00:00", 100, 1, 0, 2, 100); $d1 = calculerDetailRevenuVol(0, "01:00:00", 100, 1, 0, 1, 100); echo $d2["coef_cout_appareil"], " ", $d1["coef_cout_appareil"];' | php39 2>&1)"
+# Trésorier : coût de maintenance par avion. Le crash de SimAddon est rangé par id de vol, celui du cron par id d'avion
+cm39(){ printf '%s' "<?php require 'includes/db_connect.php'; require 'includes/log_func.php'; require 'includes/fonctions_maintenance.php'; echo \$pdo->query(\"SELECT \" . sqlCoutMaintenanceAvion('f') . \" FROM FLOTTE f WHERE f.immat='$1'\")->fetchColumn();" | php39 2>&1; }
+check_eq "CR6 Trésorier : crash envoyé par SimAddon compté sur son avion (F-TEST1)" "150.00" "$(cm39 F-TEST1)"
+check_eq "CR6b Trésorier : crash facturé par le cron compté sur son avion (F-TEST2)" "450.00" "$(cm39 F-TEST2)"
+# Vol annulé par un admin : sa maintenance crash est remboursée (annulation_vol), elle ne compte plus sur l'avion
+sq "UPDATE CARNET_DE_VOL_GENERAL SET annule=1 WHERE id=$V39"
+check_eq "CR7 Trésorier : crash d'un vol annulé plus compté" "0.00" "$(cm39 F-TEST1)"
+sq "UPDATE CARNET_DE_VOL_GENERAL SET annule=0 WHERE id=$V39"
+CJ39=$(mktemp)
+curl -s -c "$CJ39" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+r=$(curl -s -b "$CJ39" -w ' HTTP%{http_code}' "$BASE/pages/tresorier.php?lang=fr")
+check_in "CR8 page du Trésorier affichée" "HTTP200" "$r"; not_in "CR8b pas d'erreur PHP" "Fatal error" "$r"; not_in "CR8c pas d'erreur SQL" "SQLSTATE" "$r"
+# Données réelles : lignes du même avion ou d'un autre, anciens libellés (100 %), avion et vol aux ids qui se croisent
+sq "INSERT INTO finances_depenses (date,type,montant,reference_id,reference_type,commentaire) VALUES (NOW(),'maintenance_crash',999,$V39,'maintenance_crash','Immat: F-AUTRE, Pilote: SYSTEM, Type: maintenance_crash | autre avion dont l id vaut l id du vol'), (NOW(),'maintenance_crash',300,$V39,'maintenance_crash','Immat: F-TEST1, Pilote: TEST01, Type: maintenance_crash | Maintenance crash (×3) — F-TEST1 (Cessna 172)'), (NOW(),'maintenance',40,$A39_1,'maintenance','Immat: F-TEST1, Pilote: SYSTEM, Type: maintenance | usure'), (NOW(),'maintenance',77,$V39,'maintenance','Immat: F-AUTRE, Pilote: SYSTEM, Type: maintenance | usure d un autre avion dont l id vaut l id du vol')"
+check_eq "CR9 Trésorier : 150 (crash du vol) + 300 (ancien libellé, 100 %) + 40 (usure) ; 999 et 77 (autre avion à l'id égal à l'id du vol) ignorés" "490.00" "$(cm39 F-TEST1)"
+check_eq "CR9b Trésorier : le crash du vol de F-TEST1 ne se reporte pas sur F-TEST2" "450.00" "$(cm39 F-TEST2)"
+# La page elle-même (pas seulement la fonction) : un crash énorme sur F-TEST1 le place en tête des « gouffres »
+sq "INSERT INTO finances_depenses (date,type,montant,reference_id,reference_type,commentaire) VALUES (NOW(),'maintenance_crash',8765000,$V39,'maintenance_crash','Immat: F-TEST1, Pilote: TEST01, Type: maintenance_crash | test39 page')"
+CP39=$(mktemp)
+curl -s -c "$CP39" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+r=$(curl -s -b "$CP39" "$BASE/pages/tresorier.php?lang=fr" | tr -d '\n' | sed 's/&nbsp;/ /g; s/\xc2\xa0/ /g')
+check_in "CR9c page Trésorier : le crash du vol (8 765 000 + 150 + 300 + 40) est dans les dépenses de F-TEST1" "8 765 490 €" "$r"
+rm -f "$CP39"
+sq "DELETE FROM finances_depenses WHERE montant=8765000 AND reference_id=$V39"
+# Annulation réelle par le super-admin : le remboursement reprend le montant à 10 %, l'avion n'est plus chargé du crash
+sq "DELETE FROM finances_depenses WHERE montant IN (999,300,77) AND reference_id=$V39 AND type IN ('maintenance_crash','maintenance'); DELETE FROM finances_depenses WHERE type='maintenance' AND montant=40 AND reference_id=$A39_1"
+sq "UPDATE PILOTES SET password='$HASH', actif=1, admin=1 WHERE callsign='SKY0707'"
+CK39=$(mktemp)
+curl -s -c "$CK39" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY0707" --data-urlencode "password=testpw"
+TOK39=$(curl -s -b "$CK39" -c "$CK39" -X POST "$BASE/admin/admin_annulation_vol.php?lang=fr" --data "vol_id=$V39" --data "motif=test39" --data "action=simulate" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//;s/"//')
+curl -s -b "$CK39" -o /dev/null -X POST "$BASE/admin/admin_annulation_vol.php?lang=fr" --data "vol_id=$V39" --data "motif=test39" --data "action=cancel" --data "confirm_cancel=1" --data "csrf_token=$TOK39"
+check_eq "CR10 annulation du vol crashé : vol annulé" "1" "$(sq "SELECT annule FROM CARNET_DE_VOL_GENERAL WHERE id=$V39")"
+check_eq "CR10b remboursement = -150 (10 % payé, pas 100 %)" "-150.00" "$(sq "SELECT montant FROM finances_depenses WHERE type='annulation_vol' AND reference_id=$V39 ORDER BY id DESC LIMIT 1")"
+check_eq "CR10c Trésorier : plus de crash sur F-TEST1 après annulation" "0.00" "$(cm39 F-TEST1)"
+rm -f "$CK39"
+rm -f "$CJ39"
+sq "DELETE FROM simaddon_tokens WHERE token='token-39'; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, compteur_immo=0 WHERE id IN ($A39_1,$A39_2)"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]
