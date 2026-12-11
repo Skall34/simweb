@@ -28,15 +28,14 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/mail_utils.php';
+require_once __DIR__ . '/../includes/fonctions_fret.php';
 require_once __DIR__ . '/../lang.php';
 if (!isset($_SESSION['lang'])) $_SESSION['lang'] = VA_DEFAULT_LANGUAGE;
 $logFile = __DIR__ . '/logs/update_fret.log';
 
 $min = 1;
 $max = 100;
-// Fret minimum de chaque aéroport après le passage du script, en kg. Semaine la plus chargée vue dans les logs
-// (07/2025 à 12/2026) : 152 t au départ d'un seul aéroport.
-$fretMinimum = 200000;
+$fretMinimum = FRET_MINIMUM_KG; // minimum de chaque aéroport après le passage du script
 
 try {
     $stmt = $pdo->query("SELECT ident, fret FROM AEROPORTS");

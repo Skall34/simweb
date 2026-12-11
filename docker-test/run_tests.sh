@@ -618,6 +618,27 @@ r=$(curl -s -b "$CS" "$BASE/admin/admin_flotte.php")
 check_in "O23 page flotte : formulaire caché d'action" 'id="actionAvionForm"' "$r"
 not_in "O23b plus de lien GET liberer" '?action=liberer' "$r"
 sq "UPDATE FLOTTE SET en_vol=0, reservee=0, controle_a_faire=0, status=0 WHERE id=$FID"
+
+# Menu super-admin : bouton « Remplir le fret » (JF, 11/12/2026)
+sq "DROP TABLE IF EXISTS _fret_bak; CREATE TABLE _fret_bak AS SELECT ident, fret FROM AEROPORTS"
+sq "UPDATE AEROPORTS SET fret=0 WHERE ident='$DEP1'; UPDATE AEROPORTS SET fret=500000 WHERE ident='$ARR1'"
+fr15(){ sq "SELECT CONCAT((SELECT fret FROM AEROPORTS WHERE ident='$DEP1'),' ',(SELECT fret FROM AEROPORTS WHERE ident='$ARR1'))"; }
+SAM="$BASE/admin/admin_SuperAdminMenu.php"
+r=$(curl -s -b "$CS" "$SAM"); check_in "FB1 menu super-admin : bouton présent" 'name="remplir_fret"' "$r"
+check_in "FB1b texte du bouton" "Remplir le fret des aéroports" "$r"
+check_eq "FB2 afficher le menu ne change rien" "0 500000" "$(fr15)"
+curl -s -b "$CD" -o /dev/null -H "Origin: $BASE" -X POST "$SAM" --data-urlencode "remplir_fret=1"
+check_eq "FB3 admin simple : sans effet" "0 500000" "$(fr15)"
+curl -s -b "$CS" -o /dev/null -H "Origin: https://evil.example" -X POST "$SAM" --data-urlencode "remplir_fret=1"
+check_eq "FB4 depuis un autre site : sans effet" "0 500000" "$(fr15)"
+r=$(curl -s -b "$CS" -H "Origin: $BASE" -X POST "$SAM" --data-urlencode "remplir_fret=1")
+check_eq "FB5 super-admin : aéroport vide à 200 000 kg, l'autre inchangé" "200000 500000" "$(fr15)"
+check_eq "FB5b aucun aéroport sous le minimum" "0" "$(sq "SELECT COUNT(*) FROM AEROPORTS WHERE fret IS NULL OR fret<200000")"
+check_in "FB5c confirmation affichée" "Aéroports remontés à 200 000 kg :" "$r"
+r=$(curl -s -b "$CS" -H "Origin: $BASE" -X POST "$SAM?lang=en" --data-urlencode "remplir_fret=1")
+check_in "FB6 deuxième clic, en anglais : aucun aéroport à remonter" "Airports topped up to 200,000 kg: 0" "$r"
+curl -s -b "$CS" -c "$CS" -o /dev/null "$SAM?lang=fr"
+sq "UPDATE AEROPORTS a JOIN _fret_bak b ON b.ident=a.ident SET a.fret=b.fret; DROP TABLE _fret_bak"
 sq "DELETE FROM PILOTES WHERE callsign IN ('SKY0707','TSTADM','TSTPIL')"
 rm -f "$CS" "$CD"
 
@@ -1337,6 +1358,24 @@ T11=$(resa_tok "$CJ24b" 99302)
 check_eq "K11 deux sessions du même pilote : jetons différents" "1" "$([ "$T11" != "$T9" ] && echo 1 || echo 0)"
 check_eq "K11b jeton de l'autre session refusé" "0" "$(post24 "$CJ24b" "$T9" "" >/dev/null; nres)"
 rm -f "$CJ24b"
+# EV : avion en vol, inactif, en maintenance ou en attente de contrôle (JF, 11/12/2026 ; M-07) : absent de la liste, et refusé
+# si son état a changé depuis l'affichage du formulaire. ev24 <colonne> <valeur> <valeur normale> <cas> <message>
+ev24(){ reset24; sq "UPDATE FLOTTE SET actif=1, status=0, controle_a_faire=0, en_vol=0 WHERE immat='F-TEST3'"
+  TEV=$(resa_tok "$CJ24" 99302); sq "UPDATE FLOTTE SET $1=$2 WHERE immat='F-TEST3'"
+  not_in "$4 $1=$2 : avion absent de la liste" 'value="F-TEST3"' "$(curl -s -b "$CJ24" "$BASE/pages/reserver_ligne.php?ligne_id=99302")"
+  r=$(curl -s -b "$CJ24" -X POST "$BASE/pages/reserver_ligne.php?ligne_id=99302" --data-urlencode "immat=F-TEST3" --data-urlencode "csrf_token=$TEV")
+  check_eq "$4b $1=$2 : aucune réservation, avion non marqué réservé" "0 0" "$(nres) $(sq "SELECT COALESCE(reservee,0) FROM FLOTTE WHERE immat='F-TEST3'")"
+  check_in "$4c $1=$2 : message affiché" "$5" "$r"
+  sq "UPDATE FLOTTE SET $1=$3 WHERE immat='F-TEST3'"; }
+curl -s -b "$CJ24" -c "$CJ24" -o /dev/null "$BASE/pages/reserver_ligne.php?ligne_id=99302&lang=fr"
+ev24 en_vol 1 0 EV1 "Appareil en vol : réservez-le après son arrivée."
+ev24 status 1 0 EV2 "Appareil indisponible (maintenance, contrôle à faire ou retiré de la flotte)."
+ev24 controle_a_faire 1 0 EV3 "Appareil indisponible (maintenance, contrôle à faire ou retiré de la flotte)."
+ev24 actif 0 1 EV4 "Appareil indisponible (maintenance, contrôle à faire ou retiré de la flotte)."
+reset24
+check_in "EV5 avion redevenu disponible : de nouveau dans la liste" 'value="F-TEST3"' "$(curl -s -b "$CJ24" "$BASE/pages/reserver_ligne.php?ligne_id=99302")"
+check_eq "EV5b et réservable" "302 1" "$(post24 "$CJ24" "$(resa_tok "$CJ24" 99302)" "") $(nres)"
+reset24
 sq "DELETE FROM simaddon_tokens WHERE token='tst-csrf-k8'"
 sq "DELETE FROM RESERVATIONS WHERE ligne_id=99302; DELETE FROM LIGNES_REGULIERES WHERE id=99302; UPDATE FLOTTE SET reservee=0 WHERE immat='F-TEST3'"
 rm -f "$CJ24"; docker rm -f simweb-smtp-resa >/dev/null 2>&1

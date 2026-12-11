@@ -3,6 +3,10 @@ return [
     // --- Page: admin_annulation_vol ---
     'admin_cancel_flight_title' => 'Cancelar un vuelo',
     'admin_cancel_flight_menu_link' => 'Cancelar un vuelo',
+    'superadmin_fret_bouton' => "Rellenar la carga de los aeropuertos",
+    'superadmin_fret_aide' => "Sube a 200 000 kg los aeropuertos que tienen menos. También se hace automáticamente cada viernes.",
+    'superadmin_fret_ok' => "Aeropuertos subidos a 200 000 kg: {n}",
+    'superadmin_fret_erreur' => "Error al rellenar la carga. Detalles en update_fret.log.",
     'admin_cancel_flight_intro' => 'Seleccione un vuelo, revise las operaciones previstas y confirme su cancelacion.',
     'admin_cancel_flight_filter_pilot' => 'Piloto',
     'admin_cancel_flight_filter_aircraft' => 'Aeronave',
@@ -1119,6 +1123,8 @@ return [
     'reserver_ligne_error_no_aircraft' => 'Por favor, seleccione una aeronave.',
     'reserver_ligne_error_aircraft_not_found' => 'Aeronave no encontrada',
     'reserver_ligne_error_aircraft_reserved' => 'Aeronave ya reservada.',
+    'reserver_ligne_error_aircraft_in_flight' => "Aeronave en vuelo: resérvela después de su llegada.",
+    'reserver_ligne_error_aircraft_unavailable' => "Aeronave no disponible (mantenimiento, vuelo de control pendiente o retirada de la flota).",
     'reserver_ligne_success' => 'Reserva registrada.',
     'reserver_ligne_error_exception' => 'Error durante la reserva: {error}',
 

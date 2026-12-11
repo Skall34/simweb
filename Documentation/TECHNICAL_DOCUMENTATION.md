@@ -85,6 +85,7 @@ simweb/
 │   ├── header.php / footer.php
 │   ├── menu_logged.php / menu_guest.php
 │   ├── fonctions_importer_vol.php    # Logique import vol
+│   ├── fonctions_fret.php            # Fret minimum des aéroports (cron et menu super-admin)
 │   ├── fonctions_financieres.php     # Gestion finances
 │   ├── calcul_cout.php               # Calculs métier
 │   ├── mail_utils.php                # Envoi emails

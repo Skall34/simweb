@@ -3,6 +3,10 @@ return [
     // --- Page: admin_annulation_vol ---
     'admin_cancel_flight_title' => 'Cancel a flight',
     'admin_cancel_flight_menu_link' => 'Cancel a flight',
+    'superadmin_fret_bouton' => "Fill airport freight",
+    'superadmin_fret_aide' => "Tops up to 200,000 kg the airports that have less. Also done automatically every Friday.",
+    'superadmin_fret_ok' => "Airports topped up to 200,000 kg: {n}",
+    'superadmin_fret_erreur' => "Error while filling the freight. Details in update_fret.log.",
     'admin_cancel_flight_intro' => 'Select a flight, review the planned operations, then confirm its cancellation.',
     'admin_cancel_flight_filter_pilot' => 'Pilot',
     'admin_cancel_flight_filter_aircraft' => 'Aircraft',
@@ -1118,6 +1122,8 @@ return [
     'reserver_ligne_error_no_aircraft' => 'Please select an aircraft.',
     'reserver_ligne_error_aircraft_not_found' => 'Aircraft not found',
     'reserver_ligne_error_aircraft_reserved' => 'Aircraft already reserved.',
+    'reserver_ligne_error_aircraft_in_flight' => "Aircraft in flight: book it after it has landed.",
+    'reserver_ligne_error_aircraft_unavailable' => "Aircraft unavailable (maintenance, check flight due or removed from the fleet).",
     'reserver_ligne_success' => 'Reservation recorded.',
     'reserver_ligne_error_exception' => 'Error during reservation: {error}',
 

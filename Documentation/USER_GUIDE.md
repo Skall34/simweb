@@ -199,6 +199,7 @@ Vous pouvez modifier :
 **⚠️ Important :**
 - Réservation valable **24 heures**
 - Vous ne pouvez avoir qu'**1 réservation active** à la fois
+- Un avion **en vol**, en maintenance ou en attente d'un vol de contrôle ne peut pas être réservé
 - Si vous ne volez pas dans les 24h, la réservation expire automatiquement
 - L'avion doit être à votre localisation (ou vous devez vous y rendre)
 
@@ -787,7 +788,7 @@ Vol avec 622 kg sur 198 NM :
 
 **Modifier "Fret disponible" :** Permet ajustement manuel (ex: événement spécial).
 
-**⚠️ Note :** Script automatique `update_fret.php` ajoute un peu de fret chaque semaine et remonte à 200 000 kg les aéroports qui en ont moins. Une valeur inférieure saisie à la main ne tient donc que jusqu'au vendredi suivant.
+**⚠️ Note :** Script automatique `update_fret.php` ajoute un peu de fret chaque semaine et remonte à 200 000 kg les aéroports qui en ont moins. Une valeur inférieure saisie à la main ne tient donc que jusqu'au vendredi suivant. Pour remplir tout de suite : menu **Super Admin → Remplir le fret des aéroports**.
 
 ### Lignes Régulières
 

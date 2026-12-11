@@ -29,8 +29,8 @@ if (!$ligne) {
 }
 
 // Récupérer la flotte disponible (non réservée) en joignant le libellé du fleet_type
-// status=0 : sélectionnable ; controle_a_faire=1 exclu (réservé au vol de contrôle post-maintenance)
-$stmt = $pdo->prepare('SELECT f.id, f.immat, f.fleet_type, COALESCE(ft.fleet_type, "") AS fleet_type_label FROM FLOTTE f LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id WHERE f.actif = 1 AND f.status=0 AND (f.controle_a_faire = 0 OR f.controle_a_faire IS NULL) AND (f.reservee = 0 OR f.reservee IS NULL) ORDER BY f.immat');
+// status=0 : sélectionnable ; controle_a_faire=1 exclu (réservé au vol de contrôle post-maintenance) ; avion en vol exclu (11/12/2026)
+$stmt = $pdo->prepare('SELECT f.id, f.immat, f.fleet_type, COALESCE(ft.fleet_type, "") AS fleet_type_label FROM FLOTTE f LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id WHERE f.actif = 1 AND f.status=0 AND (f.controle_a_faire = 0 OR f.controle_a_faire IS NULL) AND (f.reservee = 0 OR f.reservee IS NULL) AND (f.en_vol = 0 OR f.en_vol IS NULL) ORDER BY f.immat');
 $stmt->execute();
 $flotte = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -77,13 +77,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$csrfRefuse) {
         } else {
         try {
             $pdo->beginTransaction();
-            // Vérifier si l'appareil est toujours disponible
-            $stmtChk = $pdo->prepare('SELECT reservee FROM FLOTTE WHERE immat = ? FOR UPDATE');
+            // Vérifier si l'appareil est toujours disponible (mêmes conditions que la liste : son état a pu changer depuis l'affichage)
+            $stmtChk = $pdo->prepare('SELECT reservee, en_vol, actif, status, controle_a_faire FROM FLOTTE WHERE immat = ? FOR UPDATE');
             $stmtChk->execute([$immat]);
             $row = $stmtChk->fetch(PDO::FETCH_ASSOC);
             if (!$row) throw new Exception(t('reserver_ligne_error_aircraft_not_found'));
             if ($row['reservee']) {
                 throw new Exception(t('reserver_ligne_error_aircraft_reserved'));
+            }
+            if ((int)$row['actif'] !== 1 || (int)$row['status'] !== 0 || (int)$row['controle_a_faire'] !== 0) {
+                throw new Exception(t('reserver_ligne_error_aircraft_unavailable'));
+            }
+            if ((int)$row['en_vol'] !== 0) {
+                throw new Exception(t('reserver_ligne_error_aircraft_in_flight'));
             }
             // Marquer l'avion comme réservé
             $stmtUpd = $pdo->prepare('UPDATE FLOTTE SET reservee = 1 WHERE immat = ?');

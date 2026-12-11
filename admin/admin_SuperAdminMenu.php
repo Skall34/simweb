@@ -150,6 +150,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['csv_script']) && isse
 
 }
 */
+
+// Remplir le fret : remonte au minimum les aéroports qui en ont moins (même minimum que le cron du vendredi)
+// Formulaire d'un autre site déjà refusé par require_login.php (garde_origine)
+$message = '';
+$messageErreur = false;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['remplir_fret'])) {
+    require_once __DIR__ . '/../includes/fonctions_fret.php';
+    try {
+        $nbAeroports = remonterFretMinimum($pdo);
+        $message = t('superadmin_fret_ok', ['n' => $nbAeroports]);
+        logMsg("[menu super-admin] $callsign : $nbAeroports aéroports remontés au minimum de " . FRET_MINIMUM_KG . " kg", __DIR__ . '/../scripts/logs/update_fret.log');
+    } catch (PDOException $e) {
+        $message = t('superadmin_fret_erreur');
+        $messageErreur = true;
+        logMsg("[menu super-admin] ❌ Erreur fret : " . $e->getMessage(), __DIR__ . '/../scripts/logs/update_fret.log');
+    }
+}
 ?>
 
 <main class="super-admin-menu">
@@ -158,9 +175,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['csv_script']) && isse
 
     <p>Bienvenue dans le menu de super administration. Sélectionnez une action à effectuer :</p>
 
+    <?php if ($message !== ''): ?>
+        <div class="alert <?= $messageErreur ? 'error' : 'success' ?>"><?= htmlspecialchars($message) ?></div>
+    <?php endif; ?>
     <div class="super-admin-actions" aria-label="Actions de super administration">
         <a href="admin_config.php" class="super-admin-action">Administrer la compagnie</a>
         <a href="admin_annulation_vol.php" class="super-admin-action super-admin-action-danger"><?= t('admin_cancel_flight_menu_link') ?></a>
+        <form method="post">
+            <button type="submit" name="remplir_fret" value="1" class="super-admin-action" title="<?= htmlspecialchars(t('superadmin_fret_aide')) ?>"><?= t('superadmin_fret_bouton') ?></button>
+        </form>
     </div>
 </main>
 

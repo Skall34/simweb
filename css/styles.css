@@ -470,6 +470,12 @@ header {
     text-decoration: none;
 }
 
+button.super-admin-action {
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+}
+
 .super-admin-action:hover {
     background: #003366;
     color: #fff;
