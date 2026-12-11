@@ -735,7 +735,7 @@ Scripts de `scripts/` à exécuter via CRON (liste partielle) :
 | `maintenance.php` | 1/mois (1er à 5h) | Désactive avions trop usés | `logs/maintenance.log` |
 | `update_fret.php` | 1/semaine (vendredi 4h) | Ajoute fret aléatoire aéroports | `logs/update_fret.log` |
 | `expire_reservations.php` | 1/jour (2h) | Annule réservations expirées | `logs/expire_reservations.log` |
-| `rotate_logs.php` | 1/mois (1er, 04:14 en prod) | Range chaque mois écoulé des logs dans `logs/logs_AAAA-MM.zip`, supprime les archives de plus d'un an | `logs/rotate_logs.log` |
+| `rotate_logs.php` | 1/mois (1er, 04:14 en prod) | Range chaque mois écoulé des logs dans `logs/logs_AAAA-MM.zip`, garde chaque archive environ 30 jours | `logs/rotate_logs.log` |
 
 ### Détail des Scripts
 
@@ -954,8 +954,8 @@ OU
 - Une ligne sans date (bloc de plusieurs lignes, ligne vide) suit la ligne datée qui la précède. Les lignes qui précèdent la première date suivent cette date ; un fichier sans aucune ligne datée n'est pas modifié.
 - Le fichier est verrouillé pendant la découpe (`flock`, le même verrou que `logMsg()`) : une ligne écrite à ce moment par `logMsg()` attend, elle n'est pas perdue (une redirection shell `>> cron.log` ne prend pas ce verrou). Un fichier dont toutes les lignes sont anciennes est vidé, pas supprimé.
 - Archive du mois déjà présente : les lignes sont ajoutées à la suite. Relancé, le script ne trouve plus rien à archiver ; si une exécution s'arrête entre l'archive et la découpe, la suivante n'ajoute pas une seconde fois les mêmes lignes. Échec de l'archive : le fichier n'est pas modifié, l'erreur est dans le log et le mail.
-- Après une interruption, les mois en retard sont rattrapés (une archive par mois). Ces archives portent la date du rattrapage : elles sont gardées un an à partir de ce jour. Les archives d'avant le 05/12/2026 contiennent des fichiers entiers (ancien fonctionnement), complétés ensuite par les lignes découpées.
-- Les archives de plus d'un an (date du fichier zip) sont supprimées.
+- Après une interruption, les mois en retard sont rattrapés (une archive par mois). Ces archives portent la date du rattrapage : elles sont gardées jusqu'à la rotation suivante. Les archives d'avant le 05/12/2026 contiennent des fichiers entiers (ancien fonctionnement), complétés ensuite par les lignes découpées.
+- Chaque archive est gardée environ 30 jours : la rotation suivante la supprime (fichier zip de plus de 27 jours, pour que l'archive du 1er février parte bien le 1er mars). Une ligne de log reste donc un à deux mois sur le serveur (`login.log` et `tokens.log` contiennent des adresses IP). Un an avant le 11/12/2026.
 - Trace dans `rotate_logs.log`, mail récapitulatif à l'admin. Le script ne sort pas en erreur : OVH suspend une tâche planifiée qui échoue.
 - Historique : jusqu'au 05/12/2026, seuls les fichiers non modifiés le mois écoulé étaient archivés, et le script s'arrêtait en erreur au mail (`t()` sans `lang.php`) ; la tâche OVH s'est retrouvée suspendue après le 02/09/2026.
 - Tests : `docker-test/run_tests.sh`, section 22.

@@ -9,7 +9,7 @@
  Chaque ligne d'un fichier .log (sauf rotate_logs.log) datée d'un mois passé part dans l'archive de son mois,
  logs_AAAA-MM.zip, sous le nom du fichier. Les lignes du mois en cours restent dans le fichier.
  Un fichier dont toutes les lignes sont anciennes est vidé (il n'est pas supprimé : voir plus bas).
- Supprime les archives zip de plus d'un an. Trace dans scripts/logs/rotate_logs.log, puis mail récapitulatif à l'admin.
+ Supprime les archives de la rotation précédente et les plus anciennes (gardées 30 jours environ, JF, 11/12/2026). Trace dans scripts/logs/rotate_logs.log, puis mail récapitulatif à l'admin.
 
  Fonctionnement :
  - Une ligne qui ne commence pas par une date (bloc de plusieurs lignes, ligne vide) suit la ligne datée qui la précède.
@@ -167,9 +167,10 @@ if (empty($archivedFiles) && empty($errors)) {
     logMsg("[TRACE] Aucune ligne à archiver avant $currentMonth", $logFile);
 }
 
-// Suppression des archives de plus d'un an (date du fichier zip)
+// Conservation : une archive vit d'une rotation à la suivante (30 jours environ, JF, 11/12/2026 ; un an avant).
+// Âge = date du fichier zip. 27 jours et pas 30 : l'archive faite le 1er février n'a que 28 jours le 1er mars.
 foreach (glob($logDir . "logs_*.zip") as $zip) {
-    if (filemtime($zip) < strtotime("-1 year")) {
+    if (filemtime($zip) < strtotime("-27 days")) {
         unlink($zip);
         $msg = "Archive supprimée: $zip";
         $deletedArchives[] = basename($zip);

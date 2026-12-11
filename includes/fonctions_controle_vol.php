@@ -65,30 +65,35 @@ function getTypeAppareil($pdo, int $appareilId): string {
  * @param string $missionLibelle Libellé de la mission choisie
  * @param bool   $stallOk       Le pilote déclare avoir effectué une limite de décrochage
  * @param bool   $engineCutOk   Le pilote déclare avoir effectué un arrêt moteur
- * @param string &$erreur       Motif de rejet renseigné si retour false
+ * @param string &$erreur       Motif de rejet renseigné si retour false (français : log, base, mail, réponse à SimAddon)
+ * @param string &$cleErreur    Clé de traduction du même motif, pour l'afficher dans la langue du site (saisie manuelle)
  * @return bool true si le vol est accepté, false sinon (voir $erreur)
  */
-function verifierVolControle($pdo, int $appareilId, string $missionLibelle, bool $stallOk, bool $engineCutOk, &$erreur = null): bool {
+function verifierVolControle($pdo, int $appareilId, string $missionLibelle, bool $stallOk, bool $engineCutOk, &$erreur = null, &$cleErreur = null): bool {
     $estControle = missionEstControle($pdo, $missionLibelle);
     $enAttente = avionEnAttenteControle($pdo, $appareilId);
 
     if ($enAttente && !$estControle) {
         $erreur = "Appareil indisponible : après une maintenance, seul un vol avec la mission de contrôle est autorisé.";
+        $cleErreur = 'saisie_manuelle_rejet_controle_attendu';
         return false;
     }
 
     if ($estControle && !$enAttente) {
         $erreur = "Mission de contrôle non autorisée : l'appareil n'est pas en attente de vol de contrôle après maintenance.";
+        $cleErreur = 'saisie_manuelle_rejet_controle_inattendu';
         return false;
     }
 
     if ($estControle) {
         if (!$stallOk) {
             $erreur = "Vol de contrôle invalide : au moins une limite de décrochage (stall) est requise.";
+            $cleErreur = 'saisie_manuelle_rejet_controle_stall';
             return false;
         }
         if (getTypeAppareil($pdo, $appareilId) === 'Bimoteur' && !$engineCutOk) {
             $erreur = "Vol de contrôle invalide : un arrêt moteur est requis pour un bimoteur.";
+            $cleErreur = 'saisie_manuelle_rejet_controle_moteur';
             return false;
         }
     }

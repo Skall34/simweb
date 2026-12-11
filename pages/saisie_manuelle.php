@@ -151,18 +151,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
 
                 // 1) Contrôles supplémentaires (doublon, pilote/avion, carburant non nul)
-                $erreurs_proc = [];
+                $erreurs_proc = [];  // en français : log, VOLS_REJETES, mails
+                $erreurs_ecran = []; // les mêmes motifs dans la langue du site
                 // carburant et conso
                 $conso = $departure_fuel - $arrival_fuel;
                 if ($departure_fuel == 0 || $arrival_fuel == 0 || $conso == 0) {
                     $erreurs_proc[] = "Vol rejeté : carburant départ/arrivée/consommation à 0";
+                    $erreurs_ecran[] = t('saisie_manuelle_rejet_carburant');
                 }
 
                 // pilote
                 $stmtPilote = $pdo->prepare("SELECT id FROM PILOTES WHERE callsign = :callsign");
                 $stmtPilote->execute(['callsign' => $callsign]);
                 $pilote = $stmtPilote->fetch();
-                if (!$pilote) $erreurs_proc[] = "Pilote '$callsign' introuvable.";
+                if (!$pilote) {
+                    $erreurs_proc[] = "Pilote '$callsign' introuvable.";
+                    $erreurs_ecran[] = t('saisie_manuelle_rejet_pilote', ['callsign' => $callsign]);
+                }
 
                 // avion
                 $stmtAvion = $pdo->prepare("SELECT f.id, f.controle_a_faire, ft.type AS categorie FROM FLOTTE f LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id WHERE f.immat = :immat AND f.actif = 1");
@@ -170,15 +175,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $avion = $stmtAvion->fetch(PDO::FETCH_ASSOC);
                 if (!$avion) {
                     $erreurs_proc[] = "Avion '$immat' introuvable ou inactif.";
+                    $erreurs_ecran[] = t('saisie_manuelle_rejet_avion', ['immat' => $immat]);
                 } else {
                     // vol de contrôle post-maintenance (mission de contrôle exigée, stall_ok, engine_cut_ok si bimoteur)
-                    $erreurControle = null;
-                    if (!verifierVolControle($pdo, (int)$avion['id'], $mission, !empty($form['stall_ok']), !empty($form['engine_cut_ok']), $erreurControle)) {
+                    $erreurControle = $cleControle = null;
+                    if (!verifierVolControle($pdo, (int)$avion['id'], $mission, !empty($form['stall_ok']), !empty($form['engine_cut_ok']), $erreurControle, $cleControle)) {
                         $erreurs_proc[] = $erreurControle;
+                        $erreurs_ecran[] = $cleControle ? t($cleControle) : $erreurControle;
                     }
                     // compatibilité mission / type d'appareil
                     if (!empty($avion['categorie']) && !missionCompatibleAvecType($pdo, $mission, $avion['categorie'])) {
                         $erreurs_proc[] = "Mission '$mission' incompatible avec un appareil de type {$avion['categorie']}.";
+                        $erreurs_ecran[] = t('saisie_manuelle_rejet_mission', ['mission' => $mission, 'type' => $avion['categorie']]);
                     }
                 }
 
@@ -186,6 +194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $estDoublon = false;
                 if (function_exists('detecterDoublonVol') && $estDoublon = detecterDoublonVol($pdo, $callsign, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $payload, $note, $mission, $logFile, $departure_time)) {
                     $erreurs_proc[] = "Vol doublon détecté pour le pilote '$callsign'.";
+                    $erreurs_ecran[] = t('saisie_manuelle_rejet_doublon', ['callsign' => $callsign]);
                 }
 
                 if (!empty($erreurs_proc)) {
@@ -195,7 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         rejeterVolDirect($pdo, $callsign, $immat, $departure_icao, $arrival_icao, $departure_fuel, $arrival_fuel, $departure_time, $arrival_time, $payload, $commentaire, $note, $mission, implode(' | ', $erreurs_proc), $horodateur, $logFile);
                     }
                     $mailVol = $mailVolBase + ['statut' => 'rejete', 'motif' => implode(' | ', $erreurs_proc), 'doublon' => (bool)$estDoublon];
-                    $erreurs = array_merge($erreurs, $erreurs_proc);
+                    $erreurs = array_merge($erreurs, $erreurs_ecran);
                 } else {
                    
                     // Traitement métier (fret, coûts, carnet, flotte, finances, usure)

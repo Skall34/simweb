@@ -1159,6 +1159,16 @@ check_in "LR13c archive illisible : erreur tracée dans rotate_logs.log" "Erreur
 m=$(cat _rot_logs/_mail_rot.txt 2>/dev/null)
 check_in "LR13d archive illisible : le mail récapitulatif cite le fichier en erreur" "abime.log : archive logs_$M3.zip" "$m"
 check_in "LR13e archive illisible : titre de la partie erreurs du mail traduit (clé script_rotate_mail_errors)" "Erreurs (fichiers laissés tels quels)" "$m"
+# conservation (JF, 11/12/2026 : 30 jours) : l'archive faite à la rotation précédente part, même après février (28 jours) ; une archive plus récente reste
+for a in "2001-01 28" "2001-02 31" "2001-03 200" "2001-04 20"; do set -- $a
+  python -c "import zipfile,os,sys,time
+z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('x.log','x'); z.close()
+t=time.time()-int(sys.argv[2])*86400; os.utime(sys.argv[1],(t,t))" "_rot_logs/logs_$1.zip" "$2"; done
+MSYS_NO_PATHCONV=1 docker run --rm -v "$REPO:/var/www/html:ro" -v "$ROTATE:/var/www/html/scripts/rotate_logs.php:ro" -v "$PWD/mailtest_rot.ini:/var/www/html/config.ini:ro" \
+    -v "$PWD/_rot_logs:/var/www/html/scripts/logs" -v "$PWD/_rot_mail.php:/var/www/html/includes/mail_utils.php:ro" $RIMG php /var/www/html/scripts/rotate_logs.php >/dev/null 2>&1
+check_eq "LR14 archives de la rotation précédente et plus anciennes supprimées, la récente gardée" "2001-04" "$(ls _rot_logs | sed -n 's/^logs_\(2001-..\)\.zip$/\1/p' | tr '\n' ' ' | sed 's/ $//')"
+check_eq "LR14b archive du mois dernier (faite aujourd'hui) gardée" "oui" "$([ -f "_rot_logs/logs_$M1.zip" ] && echo oui || echo non)"
+check_in "LR14c mail : archives supprimées citées avec la durée de conservation" "Archives supprimées (gardées 30 jours) :" "$(cat _rot_logs/_mail_rot.txt 2>/dev/null)"
 rm -rf _rot_logs _rot_hold.php mailtest_rot.ini _rot_mail.php
 
 docker network disconnect "$CNET" simweb-smtp-test >/dev/null 2>&1
@@ -1940,6 +1950,40 @@ r=$(sm33 en "$DEP1" "$ARR1" 500 "$D33" 10:00 "$D33" "")
 check_in "SM33d anglais : mission manquante" "The mission is required." "$r"
 r=$(sm33 fr "$DEP1" "$ARR1" 500 "$F33" 10:00 "$F33" "Vol Libre")
 check_in "SM33e français : départ dans le futur" "Le départ ne peut pas être dans le futur." "$r"
+# motifs de rejet du traitement (JF, 11/12/2026) : traduits à l'écran, en français dans VOLS_REJETES (et dans le mail)
+# rj33 <langue> <immat> <fuel départ> <fuel arrivée> <mission encodée pour une URL> <commentaire> [champ=valeur]
+rj33(){ curl -s -b "$CJ33" -c "$CJ33" -o /dev/null "$BASE/pages/saisie_manuelle.php?lang=$1"
+  curl -s -b "$CJ33" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=$2" \
+  --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR1" --data-urlencode "departure_fuel=$3" --data-urlencode "arrival_fuel=$4" \
+  --data-urlencode "departure_datetime=${D33}T10:00" --data-urlencode "arrival_datetime=${D33}T12:00" --data-urlencode "payload=0" \
+  --data-urlencode "note_du_vol=8" --data "mission=$5" --data-urlencode "commentaire=$6" --data-urlencode "${7:-x=}"; }
+CTL33=$(sq "SELECT HEX(libelle) FROM MISSIONS WHERE est_controle=1 AND active<>0 LIMIT 1" | sed 's/../%&/g')
+r=$(rj33 en F-TEST1 0 0 Vol%20Libre SM33REJ)
+check_in "SM33f anglais : carburant à 0" "Flight rejected: departure fuel, arrival fuel or fuel used is 0." "$r"
+not_in "SM33f2 anglais : motif français absent de l'écran" "Vol rejeté" "$r"
+r=$(rj33 es F-TEST1 0 0 Vol%20Libre SM33REJ)
+check_in "SM33g espagnol : carburant à 0" "Vuelo rechazado: combustible de salida, de llegada o consumo a 0." "$r"
+r=$(rj33 fr F-TEST1 0 0 Vol%20Libre SM33REJ)
+check_in "SM33h français : motif inchangé" "Vol rejeté : carburant départ/arrivée/consommation à 0" "$r"
+r=$(rj33 en F-ZZZZ 500 400 Vol%20Libre SM33REJ)
+check_in "SM33i anglais : avion introuvable" "Aircraft &#039;F-ZZZZ&#039; not found or inactive." "$r"
+r=$(rj33 en F-TEST1 500 400 "$CTL33" SM33REJ)
+check_in "SM33j anglais : mission de contrôle sur un avion qui n'en attend pas" "Check flight not allowed: the aircraft is not waiting for a check flight after maintenance." "$r"
+sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST1'"
+r=$(rj33 en F-TEST1 500 400 Vol%20Libre SM33REJ)
+check_in "SM33k anglais : avion en attente de vol de contrôle" "Aircraft unavailable: after maintenance, only a flight with the check mission is allowed." "$r"
+r=$(rj33 es F-TEST1 500 400 "$CTL33" SM33REJ)
+check_in "SM33l espagnol : vol de contrôle sans décrochage" "Vuelo de control no válido: se requiere al menos una aproximación a la pérdida (stall)." "$r"
+sq "UPDATE FLOTTE SET controle_a_faire=1 WHERE immat='F-TEST2'"
+r=$(rj33 en F-TEST2 500 400 "$CTL33" SM33REJ stall_ok=1)
+check_in "SM33m anglais : bimoteur sans arrêt moteur" "Invalid check flight: an engine shutdown is required for a twin-engine aircraft." "$r"
+sq "UPDATE FLOTTE SET controle_a_faire=0 WHERE immat IN ('F-TEST1','F-TEST2')"
+MI33=$(sq "SELECT HEX(libelle) FROM MISSIONS WHERE active<>0 AND est_controle=0 AND types_autorises IS NOT NULL AND types_autorises<>'*' AND FIND_IN_SET('Monomoteur',types_autorises)=0 LIMIT 1" | sed 's/../%&/g')
+r=$(rj33 en F-TEST1 500 400 "$MI33" SM33REJ)
+check_in "SM33n anglais : mission incompatible avec le type d'avion" "cannot be flown with this type of aircraft" "$r"
+check_eq "SM33o motifs en base toujours en français (aucun en anglais ou en espagnol)" "0" "$(sq "SELECT COUNT(*) FROM VOLS_REJETES WHERE commentaire='SM33REJ' AND motif_rejet REGEXP 'Flight rejected|Aircraft|Check flight|Vuelo'")"
+check_eq "SM33p les rejets sont bien en base" "oui" "$([ "$(sq "SELECT COUNT(*) FROM VOLS_REJETES WHERE commentaire='SM33REJ'")" -ge 9 ] && echo oui || echo non)"
+sq "DELETE FROM VOLS_REJETES WHERE commentaire='SM33REJ'"
 rm -f "$CJ33"
 
 echo "== 34. Annulation d'un vol (admin) : champs envoyés en tableau, refus propre (09/12/2026) =="
