@@ -2208,7 +2208,9 @@ rm -f "$CP39"
 sq "DELETE FROM finances_depenses WHERE montant=8765000 AND reference_id=$V39"
 # Annulation réelle par le super-admin : le remboursement reprend le montant à 10 %, l'avion n'est plus chargé du crash
 sq "DELETE FROM finances_depenses WHERE montant IN (999,300,77) AND reference_id=$V39 AND type IN ('maintenance_crash','maintenance'); DELETE FROM finances_depenses WHERE type='maintenance' AND montant=40 AND reference_id=$A39_1"
-sq "UPDATE PILOTES SET password='$HASH', actif=1, admin=1 WHERE callsign='SKY0707'"
+# super-admin du config.ini de test, créé s'il manque (section 34 pas forcément jouée avant)
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) SELECT 'SKY0707',1,'$HASH','Super','Admin','sup@example.invalid',1,1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM PILOTES WHERE callsign='SKY0707')"
+sq "UPDATE PILOTES SET password='$HASH', actif=1, admin=1 WHERE callsign='SKY0707'; DELETE FROM rate_limits WHERE action='login'"
 CK39=$(mktemp)
 curl -s -c "$CK39" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY0707" --data-urlencode "password=testpw"
 TOK39=$(curl -s -b "$CK39" -c "$CK39" -X POST "$BASE/admin/admin_annulation_vol.php?lang=fr" --data "vol_id=$V39" --data "motif=test39" --data "action=simulate" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//;s/"//')
