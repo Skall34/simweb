@@ -787,7 +787,7 @@ Vol avec 622 kg sur 198 NM :
 
 **Modifier "Fret disponible" :** Permet ajustement manuel (ex: événement spécial).
 
-**⚠️ Note :** Script automatique `update_fret.php` ajoute fret aléatoire chaque semaine.
+**⚠️ Note :** Script automatique `update_fret.php` ajoute un peu de fret chaque semaine et remonte à 200 000 kg les aéroports qui en ont moins. Une valeur inférieure saisie à la main ne tient donc que jusqu'au vendredi suivant.
 
 ### Lignes Régulières
 

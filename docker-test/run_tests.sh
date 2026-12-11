@@ -717,6 +717,9 @@ lgchk doc_expire_reservations.php fr "Script : Expiration des réservations"
 lgchk doc_expire_reservations.php en "Script: Reservation expiry"
 lgchk doc_expire_reservations.php es "Script: Caducidad de las reservas"
 lgchk doc_paiement_salaires_pilotes.php en "a pilot already paid for the period is skipped"
+lgchk doc_update_fret.php fr "200 000 kg"
+lgchk doc_update_fret.php en "200,000 kg"
+lgchk doc_update_fret.php es "200 000 kg"
 sq "DELETE FROM PILOTES WHERE callsign='TSTAD3'"
 rm -f "$CL"
 
@@ -1053,12 +1056,18 @@ rm -rf _mail_logs; mkdir -p _mail_logs
 # Base jetable de 20 aéroports (07/12/2026, budget de 30 s) : sur les 29 000 de la base de test, le cron passait 24 s par
 # exécution en UPDATE ; le mail, seul objet du test, est le même. La base de test principale n'est plus touchée.
 sq "DROP DATABASE IF EXISTS _mp9; CREATE DATABASE _mp9; CREATE TABLE _mp9.AEROPORTS AS SELECT * FROM AEROPORTS LIMIT 20; CREATE TABLE _mp9.VARIABLES_CONFIG LIKE VARIABLES_CONFIG"
+# minimum de fret par aéroport (JF, 11/12/2026) : un vidé, un jamais rempli (NULL), un presque vide, un au-dessus du minimum
+sq "SET @n=0; UPDATE _mp9.AEROPORTS SET ident=CONCAT('ZZ',LPAD(@n:=@n+1,2,'0')), fret=150; UPDATE _mp9.AEROPORTS SET fret=0 WHERE ident='ZZ01'; UPDATE _mp9.AEROPORTS SET fret=NULL WHERE ident='ZZ02'; UPDATE _mp9.AEROPORTS SET fret=500000 WHERE ident='ZZ04'"
 cron_mail(){ sed -e 's/^host = nulle-part$/host = db/' -e 's/^name = aucune$/name = _mp9/' -e 's/^user = aucun$/user = root/' \
     -e 's/^password = aucun$/password = rootpw/' -e "s/^admin_email = .*/admin_email = $1/" mailtest.ini > mailtest_cron.ini
   MSYS_NO_PATHCONV=1 docker run --rm --network "$CNET" -v "$REPO:/var/www/html:ro" -v "$MAIL_UTILS:/var/www/html/includes/mail_utils.php:ro" \
     -v "$PWD/mailtest_cron.ini:/var/www/html/config.ini:ro" -v "$PWD/_mail_logs:/var/www/html/scripts/logs" "$WIMG" php /var/www/html/scripts/update_fret.php 2>&1; }
 o=$(cron_mail ok-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
 check_in "MP9 cron update_fret : mail parti du premier coup et journalisé" "Mail recapitulatif envoye a ok-cron@example.invalid" "$l"
+check_eq "FR1 cron update_fret : aéroports vidé, sans valeur et presque vide remontés à 200 000 kg" "200000 200000 200000" "$(sq "SELECT GROUP_CONCAT(fret ORDER BY ident SEPARATOR ' ') FROM _mp9.AEROPORTS WHERE ident IN ('ZZ01','ZZ02','ZZ03')")"
+check_eq "FR2 cron update_fret : un aéroport au-dessus du minimum garde son fret, plus 1 à 100 kg" "1" "$(sq "SELECT fret BETWEEN 500001 AND 500100 FROM _mp9.AEROPORTS WHERE ident='ZZ04'")"
+check_eq "FR3 cron update_fret : aucun aéroport sous le minimum" "0" "$(sq "SELECT COUNT(*) FROM _mp9.AEROPORTS WHERE fret IS NULL OR fret<200000")"
+check_in "FR4 cron update_fret : nombre d'aéroports remontés tracé" "19 aéroports remontés au minimum de 200000 kg" "$l"
 o=$(cron_mail flaky-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_logs/update_fret.log 2>/dev/null)
 check_in "MP9b cron update_fret : mail parti au 2e essai (retour tableau) et journalisé" "Mail recapitulatif envoye a flaky-cron@example.invalid" "$l"
 not_in "MP9c cron update_fret : aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"

@@ -733,7 +733,7 @@ Scripts de `scripts/` à exécuter via CRON (liste partielle) :
 | `paiement_salaires_pilotes.php` | 1/mois (1er à 3h) | Paie salaires pilotes | `logs/paiement_salaires.log` |
 | `promotion_grades_pilotes.php` | 1/mois (chez OVH : le 2 à 08:03, vu dans les logs de 12/2026) | Promeut pilotes si heures suffisantes | `logs/promotion_grades.log` |
 | `maintenance.php` | 1/mois (1er à 5h) | Désactive avions trop usés | `logs/maintenance.log` |
-| `update_fret.php` | 1/semaine (vendredi 4h) | Ajoute fret aléatoire aéroports | `logs/update_fret.log` |
+| `update_fret.php` | 1/semaine (vendredi 4h) | Ajoute 1 à 100 kg de fret par aéroport, minimum 200 000 kg | `logs/update_fret.log` |
 | `expire_reservations.php` | 1/jour (2h) | Annule réservations expirées | `logs/expire_reservations.log` |
 | `rotate_logs.php` | 1/mois (1er, 04:14 en prod) | Range chaque mois écoulé des logs dans `logs/logs_AAAA-MM.zip`, garde chaque archive environ 30 jours | `logs/rotate_logs.log` |
 
@@ -818,11 +818,11 @@ foreach ($pilotes as $pilote) {
 $aeroports = SELECT * FROM AEROPORTS;
 
 foreach ($aeroports as $aeroport) {
-    // Fret aléatoire entre 500 et 5000 kg
-    $fret_ajoute = rand(500, 5000);
+    // Fret aléatoire entre 1 et 100 kg ; 200 000 kg au minimum après le passage (11/12/2026)
+    $fret_ajoute = random_int(1, 100);
     
     UPDATE AEROPORTS 
-    SET fret = fret + $fret_ajoute,
+    SET fret = max(fret + $fret_ajoute, 200000),
         last_update = NOW()
     WHERE ident = $aeroport['ident'];
 }

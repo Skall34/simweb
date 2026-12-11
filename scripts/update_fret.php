@@ -6,12 +6,13 @@
 
  Description :
  Ce script met à jour chaque semaine le fret disponible dans tous les aéroports.
- Il ajoute une valeur aléatoire (entre $min et $max) au fret de chaque aéroport.
+ Il ajoute une valeur aléatoire (entre $min et $max) au fret de chaque aéroport, puis remonte à $fretMinimum kg
+ les aéroports qui en ont moins (JF, 11/12/2026 : les grands aéroports se vidaient et ne se remplissaient jamais).
  Toutes les opérations et erreurs sont loguées dans scripts/logs/update_fret.log via logMsg().
 
  Fonctionnement :
  1. Sélectionne tous les aéroports et leur fret actuel.
- 2. Pour chaque aéroport, ajoute une valeur aléatoire au fret et met à jour la base.
+ 2. Pour chaque aéroport, ajoute une valeur aléatoire au fret, applique le minimum et met à jour la base.
  3. Logue chaque mise à jour et erreur dans le fichier log.
 
  Utilisation :
@@ -33,14 +34,22 @@ $logFile = __DIR__ . '/logs/update_fret.log';
 
 $min = 1;
 $max = 100;
+// Fret minimum de chaque aéroport après le passage du script, en kg. Semaine la plus chargée vue dans les logs
+// (07/2025 à 12/2026) : 152 t au départ d'un seul aéroport.
+$fretMinimum = 200000;
 
 try {
     $stmt = $pdo->query("SELECT ident, fret FROM AEROPORTS");
     $aeroports = $stmt->fetchAll();
     $count_updated = 0;
+    $count_remontes = 0;
     foreach ($aeroports as $aeroport) {
         $valeurAleatoire = random_int($min, $max);
         $nouveauFret = $aeroport['fret'] + $valeurAleatoire;
+        if ($nouveauFret < $fretMinimum) {
+            $nouveauFret = $fretMinimum;
+            $count_remontes++;
+        }
         $updateStmt = $pdo->prepare("UPDATE AEROPORTS SET fret = :fret WHERE ident = :ident");
         $updateStmt->execute([
             'fret' => $nouveauFret,
@@ -62,12 +71,14 @@ try {
     }
     logMsg($msg, $logFile);
     echo $msg . "\n";
+    logMsg("$count_remontes aéroports remontés au minimum de $fretMinimum kg", $logFile);
     // Envoi du mail recapitulatif enrichi
     if ($mailSummaryEnabled && function_exists('sendSummaryMail')) {
         $subject = str_replace('{date}', date('d/m/Y H:i'), t('script_fret_mail_subject'));
         $body = t('script_fret_mail_greeting') . "\n\n" . t('script_fret_mail_intro');
         $body .= "\n" . t('script_fret_mail_updated') . " : $count_updated (" . t('script_fret_mail_expected') . " : $nb_aeroports)";
         $body .= "\n" . t('script_fret_mail_bounds') . " : min=$min, max=$max";
+        $body .= "\n" . t('script_fret_mail_minimum', ['n' => $count_remontes, 'kg' => $fretMinimum]);
         $body .= "\n" . t('script_fret_mail_coherence') . " : " . ($coherent ? t('script_fret_mail_coherence_ok') : t('script_fret_mail_coherence_error'));
         $body .= "\n\n" . t('script_fret_mail_automatic');
         $to = VA_ADMIN_EMAIL;
