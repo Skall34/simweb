@@ -141,7 +141,7 @@ $stats['dette_totale'] = floatval($pdo->query("SELECT COALESCE(SUM(reste_a_payer
 
 // Avions à crédit et échéances restantes
 $credits = $pdo->query("
-    SELECT f.immat, ft.fleet_type AS type_nom, f.nb_mois_restants, f.remboursement, f.reste_a_payer
+    SELECT f.immat, ft.fleet_type AS type_nom, f.nb_mois_restants, f.nb_annees_credit, f.remboursement, f.reste_a_payer
     FROM FLOTTE f
     LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id
     WHERE f.mode_achat = 'credit' AND f.nb_mois_restants > 0 AND f.Actif = 1
@@ -376,7 +376,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                     <tr>
                         <td><strong><?= htmlspecialchars($credit['immat']) ?></strong></td>
                         <td><?= htmlspecialchars($credit['type_nom'] ?? '') ?></td>
-                        <td><?= intval($credit['nb_mois_restants']) ?></td>
+                        <td><?= intval($credit['nb_mois_restants']) ?><?= intval($credit['nb_annees_credit'] ?? 0) > 0 ? ' / ' . (intval($credit['nb_annees_credit']) * 12) : '' ?></td>
                         <td class="tresorier-negative"><?= fmt($credit['remboursement'], 2) ?> €</td>
                         <td class="tresorier-negative"><?= fmt($credit['reste_a_payer'], 2) ?> €</td>
                     </tr>

@@ -2298,6 +2298,24 @@ curl -s -b "$C41" -o /dev/null "$BASE/admin/admin_flotte.php?lang=fr"
 sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0, controle_a_faire=0, en_vol=0, reservee=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3','F-TEST4')"
 sq "DELETE FROM PILOTES WHERE callsign='TSTFLT'"; rm -f "$C41"
 
+echo "== 42. Crédit d'un appareil : durée en années et mensualités restantes sur le total (13/12/2026) =="
+# JF : « 14 mensualités » (Trésorier) contre « Années crédit 19 » (Flotte) pour F-OMYR, pris pour une incohérence.
+sq "DELETE FROM PILOTES WHERE callsign='TSTCRD'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TSTCRD',1,'$HASH','Credit','Test','crd@example.invalid',0,1)"
+C42=$(mktemp)
+curl -s -c "$C42" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTCRD" --data-urlencode "password=testpw"
+sq "UPDATE FLOTTE SET mode_achat='credit', nb_annees_credit=19, nb_mois_restants=14, remboursement=14602.31, reste_a_payer=203160.38 WHERE immat='F-TEST1'"
+r=$(curl -s -b "$C42" "$BASE/pages/tresorier.php?lang=fr")
+check_in "CD1 trésorier : 14 mensualités sur 228" "<td>14 / 228</td>" "$r"
+r=$(curl -s -b "$C42" "$BASE/pages/fleet.php?lang=fr")
+check_in "CD2 flotte : durée du crédit en années" 'Dur\u00e9e du cr\u00e9dit&quot;:&quot;19 ans&quot;' "$r"
+check_in "CD3 flotte : mensualités restantes sur le total" "14 \/ 228" "$r"
+r=$(curl -s -b "$C42" "$BASE/pages/fleet.php?lang=en")
+check_in "CD4 anglais : 19 years" "19 years" "$r"
+curl -s -b "$C42" -o /dev/null "$BASE/pages/fleet.php?lang=fr"
+sq "UPDATE FLOTTE SET mode_achat='comptant', nb_annees_credit=0, nb_mois_restants=0, remboursement=0, reste_a_payer=0 WHERE immat='F-TEST1'"
+sq "DELETE FROM PILOTES WHERE callsign='TSTCRD'"; rm -f "$C42"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

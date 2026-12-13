@@ -181,10 +181,11 @@ include __DIR__ . '/../includes/menu_logged.php';
                         t('fleet_detail_date_achat') => (!empty($avion['date_achat'] ?? '') && preg_match('/^\d{4}-\d{2}-\d{2}$/', $avion['date_achat'] ?? '')) ? (implode('-', array_reverse(explode('-', $avion['date_achat']))) ) : ($avion['date_achat'] ?? ''),
                         t('fleet_detail_mode_achat') => (isset($avion['mode_achat']) && $avion['mode_achat'] === 'credit') ? t('fleet_text_credit') : ((isset($avion['mode_achat']) && $avion['mode_achat'] === 'comptant') ? t('fleet_text_cash') : ((isset($avion['nb_annees_credit']) && intval($avion['nb_annees_credit']) > 0) ? t('fleet_text_credit') : t('fleet_text_cash'))),
                         t('fleet_detail_recettes') => number_format(floatval($avion['recettes_calculees'] ?? 0), 2, ',', ' ') . ' €',
-                        t('fleet_detail_annees_credit') => $avion['nb_annees_credit'] ?? '',
+                        t('fleet_detail_annees_credit') => intval($avion['nb_annees_credit'] ?? 0) > 0 ? t('fleet_detail_duree_ans', ['n' => intval($avion['nb_annees_credit'])]) : '',
                         t('fleet_detail_taux_credit') => ($avion['taux_percent'] ?? '') . ' %',
                         t('fleet_detail_mensualite') => $avion['mode_achat'] === 'credit' && floatval($avion['remboursement']) > 0 ? number_format(floatval($avion['remboursement']), 2, ',', ' ') . ' €' : t('fleet_text_na'),
-                        t('fleet_detail_mois_restants') => $avion['nb_mois_restants'] ?? '',
+                        // mensualités restantes / total du crédit (nb_annees_credit × 12), comme la page Trésorier (13/12/2026)
+                        t('fleet_detail_mois_restants') => intval($avion['nb_annees_credit'] ?? 0) > 0 ? intval($avion['nb_mois_restants'] ?? 0) . ' / ' . (intval($avion['nb_annees_credit']) * 12) : ($avion['nb_mois_restants'] ?? ''),
                         t('fleet_detail_traite_payee') => ($avion['traite_payee_cumulee'] ?? '') . ' €',
                         t('fleet_detail_reste_payer') => ($avion['reste_a_payer'] ?? '') . ' €',
                         t('fleet_detail_recette_vente') => empty($avion['date_vente'] ?? '') ? t('fleet_text_na') : (($avion['recette_vente'] ?? '') . ' €'),
