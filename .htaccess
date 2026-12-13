@@ -3,6 +3,9 @@ RewriteEngine On
 # Blocage des fichiers sensibles (avant la redirection HTTPS)
 RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
 RewriteRule \.(ini|log|bak|bkp|sql|env|sh)$ - [F,NC,L]
+# Copies de config.ini (config.ini.old, config.ini~, config_old.ini.txt...) et copies de sauvegarde d'éditeur
+RewriteRule config[^/]*\.ini - [F,NC,L]
+RewriteRule (~|\.(old|orig|save|swp|tmp))$ - [F,NC,L]
 RewriteRule ^(backups|install|scripts/logs|scripts/uploads|docker-test)(/|$) - [F,NC,L]
 # Scripts : crons lancés par fichier, seul l'envoi de photo (pages/fleet.php) passe par URL
 RewriteRule ^scripts/(?!admin_fleet_image\.php$) - [F,NC,L]

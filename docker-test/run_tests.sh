@@ -2222,6 +2222,30 @@ rm -f "$CK39"
 rm -f "$CJ39"
 sq "DELETE FROM simaddon_tokens WHERE token='token-39'; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, compteur_immo=0 WHERE id IN ($A39_1,$A39_2)"
 
+echo "== 40. .htaccess : copies de config.ini et sauvegardes d'éditeur refusées (13/12/2026) =="
+# Quota mail de noreply@ dépassé (11-12/12) sans envoi du site : une copie de config.ini lisible par le web
+# (config.ini.old, config.ini~) n'était pas bloquée, la règle ne visait que les noms finissant par .ini.
+# Le conteneur simweb-web-test a AllowOverride None (le .htaccess n'y est pas appliqué) : un Apache à part,
+# réglé comme la prod (AllowOverride All, HTTPS vu comme actif), sert une copie du .htaccess et des fichiers de test.
+W40=$(docker inspect simweb-web-test -f '{{.Config.Image}}')
+D40=$(mktemp -d); mkdir -p "$D40/pages" "$D40/includes" "$D40/css"
+cp ../.htaccess "$D40/.htaccess"; cp ../css/styles.css "$D40/css/styles.css"
+printf '<?php echo "ok40";\n' > "$D40/pages/page40.php"
+F40="config.ini config.ini.old config.ini~ config_old.ini.txt pages/config.ini.save includes/mail_utils.php~ pages/about.php.swp pages/x.orig pages/x.tmp"
+for f in $F40; do printf 'password = secret40\n' > "$D40/$f"; done
+docker rm -f simweb-htaccess-test >/dev/null 2>&1
+MSYS_NO_PATHCONV=1 docker run -d --name simweb-htaccess-test -p 8089:80 -v "$(cd "$D40" && pwd -W 2>/dev/null || pwd):/var/www/html:ro" "$W40" \
+  sh -c "sed -i 's/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf && echo 'SetEnvIf Request_URI .* HTTPS=on' > /etc/apache2/conf-enabled/https40.conf && apache2-foreground" >/dev/null
+for i in $(seq 1 20); do curl -s -o /dev/null "http://localhost:8089/css/styles.css" && break; sleep 0.5; done
+for f in $F40; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8089/$f")
+  check_eq "HT1 $f : 403" "403" "$code"
+done
+# non-régression : page PHP et feuille de style toujours servies, pas de redirection en boucle
+check_eq "HT2 page PHP toujours servie" "ok40" "$(curl -s "http://localhost:8089/pages/page40.php")"
+check_eq "HT2 css/styles.css toujours servi (200)" "200" "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8089/css/styles.css")"
+docker rm -f simweb-htaccess-test >/dev/null 2>&1; rm -rf "$D40"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]
