@@ -2258,6 +2258,46 @@ check_eq "HT2 page PHP toujours servie" "ok40" "$(curl -s "http://localhost:8089
 check_eq "HT2 css/styles.css toujours servi (200)" "200" "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8089/css/styles.css")"
 docker rm -f simweb-htaccess-test >/dev/null 2>&1; rm -rf "$D40"
 
+echo "== 41. Admin → Flotte : colonne État, bandeau « À traiter », recherche et menu d'actions (13/12/2026) =="
+# JF : page mal faite, lien « Contrôle effectué » coupé même sur un écran de 32 pouces.
+sq "DELETE FROM PILOTES WHERE callsign='TSTFLT'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TSTFLT',1,'$HASH','Flotte','Admin','flt@example.invalid',1,1)"
+C41=$(mktemp)
+curl -s -c "$C41" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TSTFLT" --data-urlencode "password=testpw"
+id41(){ sq "SELECT id FROM FLOTTE WHERE immat='$1'"; }
+# F-TEST1 crash (1re nuit passée), F-TEST2 contrôle à faire, F-TEST3 réservé, F-TEST4 en vol
+sq "UPDATE FLOTTE SET status=2, compteur_immo=1, controle_a_faire=0, en_vol=0, reservee=0 WHERE immat='F-TEST1'"
+sq "UPDATE FLOTTE SET status=0, compteur_immo=0, controle_a_faire=1, en_vol=0, reservee=0 WHERE immat='F-TEST2'"
+sq "UPDATE FLOTTE SET status=0, compteur_immo=0, controle_a_faire=0, en_vol=0, reservee=1 WHERE immat='F-TEST3'"
+sq "UPDATE FLOTTE SET status=0, compteur_immo=0, controle_a_faire=0, en_vol=1, reservee=0 WHERE immat='F-TEST4'"
+r=$(curl -s -b "$C41" "$BASE/admin/admin_flotte.php?lang=fr")
+etat41(){ printf '%s' "$r" | tr -d '\r\n' | grep -o "data-immat=\"$1\"[^>]*data-etat=\"[a-z]*\"" | grep -o 'data-etat="[a-z]*"' | head -1; }
+check_eq "FL1 F-TEST1 crash : état maintenance" 'data-etat="maint"' "$(etat41 F-TEST1)"
+check_eq "FL2 F-TEST2 : état contrôle à faire" 'data-etat="controle"' "$(etat41 F-TEST2)"
+check_eq "FL3 F-TEST3 : état réservé" 'data-etat="reserve"' "$(etat41 F-TEST3)"
+check_eq "FL4 F-TEST4 : état en vol" 'data-etat="vol"' "$(etat41 F-TEST4)"
+check_in "FL5 libellés des états" "Réservé</span>" "$r"
+check_in "FL5b colonne État" ">État</button>" "$r"
+traiter=$(printf '%s' "$r" | sed -n '/id="flotteATraiter"/,/<\/section>/p')
+check_in "FL6 bandeau : F-TEST2 avec le bouton Contrôle effectué" "data-action=\"controle_ok\" data-id=\"$(id41 F-TEST2)\"" "$traiter"
+check_in "FL6b bandeau : F-TEST1 en maintenance, sortie dans 3 nuits" "Sortie de maintenance prévue dans 3 nuits" "$traiter"
+not_in "FL6c bandeau : pas l'appareil réservé" ">F-TEST3<" "$traiter"
+check_in "FL7 menu : vente de F-TEST1 (POST par le formulaire caché)" "data-action=\"vendre\" data-id=\"$(id41 F-TEST1)\"" "$r"
+check_in "FL7b menu : lien vers le carnet de l'avion" "../pages/carnet_avion.php?id=$(id41 F-TEST4)" "$r"
+check_in "FL7c formulaire caché de vente toujours là" 'id="venteForm"' "$r"
+check_in "FL8 recherche et filtres" 'id="flotteRecherche"' "$r"
+not_in "FL9 plus de tableau à colonnes égales (table-skywings) sur la page" 'class="table-skywings"' "$r"
+check_in "FL10 achat replié par défaut" '<details class="flotte-adm-achat">' "$r"
+r=$(curl -s -b "$C41" -H "Origin: $BASE" -X POST "$BASE/admin/admin_flotte.php" --data-urlencode "action=acheter" --data-urlencode "immat=")
+check_in "FL10b achat refusé : formulaire ouvert pour voir l'erreur" '<details class="flotte-adm-achat" open>' "$r"
+r=$(curl -s -b "$C41" "$BASE/admin/admin_flotte.php?lang=en")
+check_in "FL11 anglais : état en vol" "In flight</span>" "$r"
+r=$(curl -s -b "$C41" "$BASE/admin/admin_flotte.php?lang=es")
+check_in "FL11b espagnol : état réservé" "Reservado</span>" "$r"
+curl -s -b "$C41" -o /dev/null "$BASE/admin/admin_flotte.php?lang=fr"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0, controle_a_faire=0, en_vol=0, reservee=0 WHERE immat IN ('F-TEST1','F-TEST2','F-TEST3','F-TEST4')"
+sq "DELETE FROM PILOTES WHERE callsign='TSTFLT'"; rm -f "$C41"
+
 echo
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -2542,3 +2542,85 @@ footer {
 .doc-back {
     margin-top: 38px;
 }
+
+/* === Admin → Flotte (admin/admin_flotte.php, refonte du 13/12/2026) ===
+   Tableau propre à la page : la règle commune table.table-skywings (lignes en display:table,
+   colonnes de largeur égale) coupait la colonne des actions. */
+.flotte-adm { max-width: 1800px; }
+.flotte-adm-achat { background: #f7fbff; border: 1px solid #cfe0f2; border-radius: 10px; margin-bottom: 16px; }
+.flotte-adm-achat > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; color: #004080; }
+.flotte-adm-achat-form { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; padding: 4px 14px 14px; }
+.flotte-adm-achat-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9em; color: #33414e; }
+.flotte-adm-achat-form .flotte-adm-mode { display: flex; gap: 18px; flex-basis: 100%; }
+.flotte-adm-achat-form .flotte-adm-mode label { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; font-size: 1em; }
+.flotte-adm-achat-form select { min-width: 300px; }
+.flotte-adm-achat-form input.flotte-adm-icao { width: 6em; }
+.flotte-adm-credit { gap: 12px 18px; }
+.flotte-adm-credit.visible { display: flex; }
+.flotte-adm-achat-form .form-actions { margin: 0; }
+
+.flotte-adm-traiter { border: 1px solid #e0a800; background: #fffaeb; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+.flotte-adm-traiter h3 { margin: 0 0 6px; color: #6b4f00; font-size: 1em; }
+.flotte-adm-traiter-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; border-top: 1px dashed #ecd48a; }
+.flotte-adm-traiter-item:first-of-type { border-top: none; }
+.flotte-adm-traiter-item .btn { margin-left: auto; }
+.flotte-adm-btn-ok { background: #1e7e34; }
+.flotte-adm-btn-ok:hover { background: #155d27; }
+
+.flotte-adm-titre { margin: 6px 0 10px; color: #004080; font-size: 1.1em; }
+.flotte-adm-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
+.flotte-adm-filtres input[type="search"], .flotte-adm-filtres select { padding: 6px 9px; border: 1px solid #b8c7d6; border-radius: 6px; font-size: 0.95em; }
+.flotte-adm-filtres input[type="search"] { min-width: 300px; }
+.flotte-adm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.flotte-adm-chip { border: 1px solid #8a9bb0; background: #fff; color: #1d2733; border-radius: 999px; padding: 3px 12px; font-size: 0.88em; cursor: pointer; }
+.flotte-adm-chip.on { background: #004080; border-color: #004080; color: #fff; }
+.flotte-adm-menu-btn:focus-visible, .flotte-adm-chip:focus-visible { outline: 2px solid #004080; outline-offset: 2px; }
+.flotte-adm-muted { color: #5f6b77; }
+
+.flotte-adm-scroll { border: 1px solid #dbe3ea; } /* sans overflow : le menu « ⋯ » d'une ligne du bas déborderait coupé ; l'en-tête colle au haut de la fenêtre */
+.flotte-adm-table { width: 100%; border-collapse: collapse; font-size: 0.95em; }
+/* top : hauteur du bandeau collant du site (header + menu), mesurée par le JS de la page (--flotte-haut) */
+.flotte-adm-table th { position: sticky; top: var(--flotte-haut, 0px); z-index: 2; background: #004080; color: #fff; font-weight: 600; text-align: left; padding: 0; white-space: nowrap; }
+.flotte-adm-table th > button { display: block; width: 100%; padding: 8px 10px; background: none; border: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.flotte-adm-table th:not([data-k]) { padding: 8px 10px; }
+.flotte-adm-table th > button::after { content: " ↕"; opacity: 0.55; font-weight: 400; }
+.flotte-adm-table th[aria-sort="ascending"] > button::after { content: " ▲"; opacity: 1; }
+.flotte-adm-table th[aria-sort="descending"] > button::after { content: " ▼"; opacity: 1; }
+.flotte-adm-table th > button:focus-visible { outline: 2px solid #ffd54f; outline-offset: -3px; }
+.flotte-adm-table td { padding: 6px 10px; border-bottom: 1px solid #e6ebf0; vertical-align: middle; }
+.flotte-adm-table tbody tr:nth-child(even) { background: #f4f6f8; }
+.flotte-adm-table tbody tr:hover { background: #e6f0ff; }
+.flotte-adm-table tr.flotte-adm-a-traiter { background: #fff8e1; box-shadow: inset 4px 0 0 #e0a800; }
+.flotte-adm-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.flotte-adm-table .actions { text-align: right; width: 1%; }
+.flotte-adm-immat { font-weight: 700; color: #004080; white-space: nowrap; }
+.flotte-adm-icao { font-family: Consolas, 'Courier New', monospace; }
+.flotte-adm-nowrap { white-space: nowrap; }
+.flotte-adm-vide { padding: 12px; margin: 0; }
+
+.flotte-adm-etat { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.85em; font-weight: 600; white-space: nowrap; }
+.flotte-adm-etat.etat-dispo { background: #e3f4e8; color: #1b5e2b; }
+.flotte-adm-etat.etat-vol { background: #dcecff; color: #0b4a8b; }
+.flotte-adm-etat.etat-reserve { background: #ece6f7; color: #4a2c80; }
+.flotte-adm-etat.etat-maint { background: #f6e1e1; color: #8a1c1c; }
+.flotte-adm-etat.etat-controle { background: #fff3cd; color: #6b4f00; border: 1px solid #e0a800; }
+
+.flotte-adm-menu { position: relative; display: inline-block; }
+.flotte-adm-menu-btn { background: #fff; border: 1px solid #b8c7d6; border-radius: 6px; padding: 1px 10px; font-size: 1.1em; line-height: 1.4; cursor: pointer; color: #1d2733; }
+.flotte-adm-menu-btn:hover, .flotte-adm-menu.ouvert .flotte-adm-menu-btn { background: #eef4fb; }
+.flotte-adm-menu-liste { position: absolute; right: 0; top: 110%; z-index: 5; min-width: 220px; padding: 4px 0; background: #fff; border: 1px solid #cfd8e1; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); text-align: left; }
+.flotte-adm-menu-liste > button, .flotte-adm-menu-liste > a { display: block; width: 100%; padding: 7px 14px; background: none; border: none; color: #1d2733; font: inherit; text-align: left; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.flotte-adm-menu-liste > button:hover, .flotte-adm-menu-liste > a:hover,
+.flotte-adm-menu-liste > button:focus-visible, .flotte-adm-menu-liste > a:focus-visible { background: #eef4fb; outline: 2px solid #004080; outline-offset: -2px; }
+.flotte-adm-menu-liste > hr { border: none; border-top: 1px solid #e6ebf0; margin: 4px 0; }
+.flotte-adm-menu-liste > .flotte-adm-danger { color: #b02a37; }
+@media (max-width: 900px) {
+    .flotte-adm-scroll { overflow-x: auto; padding-bottom: 150px; } /* place pour le menu « ⋯ » des dernières lignes */
+    .flotte-adm-table th { position: static; }
+}
+@media (max-width: 600px) {
+    .flotte-adm-filtres input[type="search"], .flotte-adm-achat-form select { min-width: 0; width: 100%; }
+}
+
+/* Texte lu par les lecteurs d'écran seulement (utilitaire commun) */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

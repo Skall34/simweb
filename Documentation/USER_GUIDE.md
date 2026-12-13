@@ -602,6 +602,14 @@ Quand vous atterrissez et **arrêtez les moteurs** :
 
 **Menu Admin → Gestion de la Flotte**
 
+#### Liste de la flotte (page refaite le 13/12/2026)
+
+- **Acheter un nouvel appareil** : formulaire replié en haut de la page, ouvert d'un clic (il s'ouvre seul si un achat vient d'être refusé, pour montrer l'erreur).
+- **À traiter** : bandeau affiché seulement s'il y a quelque chose à faire : appareils en attente d'un vol de contrôle (avec le bouton « ✅ Contrôle effectué »), puis appareils en maintenance avec leur sortie prévue (« cette nuit », ou « dans N nuits » après un crash).
+- **Colonne État** : Contrôle à faire, Maintenance (ou Maintenance crash), En vol, Réservé, Disponible ; un seul état par appareil, dans cet ordre de priorité.
+- **Recherche et filtres** : recherche par immatriculation, type ou code OACI (position ou hub), filtre par catégorie et par état, nombre d'appareils affichés. Clic sur un en-tête de colonne : tri (deuxième clic : ordre inverse). Tout se fait dans le navigateur, sans recharger la page.
+- **Menu « ⋯ » de chaque ligne** : ✅ Contrôle effectué (seulement si l'appareil l'attend), 🔓 Libérer (remet « en vol » et « réservé » à zéro), 📖 Voir le carnet de vol, et en bas, séparé, 💰 Vendre…
+
 #### Acheter un Avion
 
 **Bouton "Acheter un Avion"**
@@ -638,19 +646,18 @@ Total à payer : 154,999.92 EUR
 
 #### Vendre un Avion
 
-**Liste flotte → [Vendre]**
+**Liste de la flotte → menu « ⋯ » de l'appareil → Vendre…**
 
 **Valeur de revente :**
 ```
-Valeur nette = (Prix du type d'appareil × 0.9) − Reste à payer (si crédit)
+Recette de vente = Prix du type d'appareil × 0.9
 
-Exemple comptant :
+Exemple :
 Prix type : 150,000 EUR
-Valeur revente : 150,000 × 0.9 = 135,000 EUR
+Recette : 150,000 × 0.9 = 135,000 EUR
 
-Exemple crédit (reste à payer : 40,000 EUR) :
-Prix type : 150,000 EUR
-Valeur revente : 150,000 × 0.9 − 40,000 = 95,000 EUR
+Achat à crédit : la dette restante est transférée à l'acheteur
+(reste à payer remis à 0, rien n'est déduit de la recette).
 ```
 
 **Confirmation :**
@@ -668,8 +675,8 @@ Valeur revente : 150,000 × 0.9 − 40,000 = 95,000 EUR
 
 **⚠️ Attention :**
 - Vente définitive
-- Si crédit en cours : le solde restant dû est déduit de la recette
-- Si la dette dépasse la valeur de revente, la vente est bloquée
+- Si crédit en cours : le solde restant dû est transféré à l'acheteur (il n'est pas déduit de la recette)
+- Un appareil en vol ou réservé ne peut pas être vendu
 - Recette nette créditée dans finances
 
 #### Carburant et maintenance (automatiques)
@@ -678,7 +685,7 @@ Il n'y a ni bouton « Faire le plein » ni bouton « Maintenance » dans la flot
 
 - **Carburant** : payé à chaque vol, dans le calcul de la recette du vol (carburant consommé × prix au kg de `VARIABLES_CONFIG`, clé `prix_litre_essence`, nom historique).
 - **Maintenance** : le cron `scripts/maintenance.php` met en maintenance un avion dont l'état passe sous 10 %, ou après un crash (3 jours), et enregistre la dépense (`cout_maintenance` du type d'appareil). Après un crash, la dépense vaut `cout_maintenance` × `multiplicateur_crash` × 10 % (l'assurance paie 90 %) : elle est enregistrée dès l'arrivée du vol envoyé par SimAddon, ou par ce cron pour un crash saisi autrement.
-- **Vol de contrôle** : un avion qui sort de maintenance doit faire un vol de contrôle. Le lien « ✅ Contrôle effectué » de **Admin → Flotte** (colonne Actions, affiché seulement pour un appareil en attente de contrôle) le remet en service sans ce vol (état 100 %). Exception : un hélicoptère n'a pas de vol de contrôle, il est remis en service (état 100 %) dès sa sortie de maintenance.
+- **Vol de contrôle** : un avion qui sort de maintenance doit faire un vol de contrôle. Le lien « ✅ Contrôle effectué » de **Admin → Flotte** (bandeau « À traiter » en haut de la page, ou menu « ⋯ » de l'appareil ; affiché seulement pour un appareil en attente de contrôle) le remet en service sans ce vol (état 100 %). Exception : un hélicoptère n'a pas de vol de contrôle, il est remis en service (état 100 %) dès sa sortie de maintenance.
 
 ### Types d'Appareils
 
