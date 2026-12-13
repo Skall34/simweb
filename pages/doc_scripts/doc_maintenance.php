@@ -54,6 +54,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
                 <h4 class="sous-chapitre"><?= t('doc_maintenance_etape6_title') ?></h4>
                 <ul>
                     <li><?= t('doc_maintenance_etape6_text') ?> <code>controle_a_faire=1</code> <?= t('doc_maintenance_etape6_suite') ?></li>
+                    <li><?= t('doc_maintenance_etape6_helico') ?></li>
                 </ul>
             </li>
         </ol>

@@ -8,7 +8,8 @@
  Fonctions partagées pour le vol de contrôle post-maintenance.
  Un appareil qui sort de maintenance (scripts/maintenance.php) passe à
  FLOTTE.status = 0 (sélectionnable dans l'ACARS) avec etat = 0 et
- FLOTTE.controle_a_faire = 1 :
+ FLOTTE.controle_a_faire = 1 (sauf les hélicoptères, remis en service directement :
+ categorieSansVolControle()) :
  il n'est réutilisable que pour une mission marquée MISSIONS.est_controle = 1, avec :
   - au moins une limite de décrochage (champ stall_ok)
   - pour les bimoteurs, un arrêt moteur (champ engine_cut_ok)
@@ -37,6 +38,15 @@ function avionEnAttenteControle($pdo, int $appareilId): bool {
     $stmt->execute(['id' => $appareilId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row && (int)$row['controle_a_faire'] === 1;
+}
+
+/**
+ * Retourne true si la catégorie (FLEET_TYPE.type) est dispensée du vol de contrôle :
+ * les hélicoptères sortent de maintenance directement en service (décision de JF, 13/12/2026 :
+ * la limite de décrochage exigée n'a pas de sens pour un hélicoptère).
+ */
+function categorieSansVolControle(string $categorie): bool {
+    return $categorie === 'Helico';
 }
 
 /**

@@ -21,7 +21,8 @@
  2. Récupère le multiplicateur crash depuis VARIABLES_CONFIG.
  3. Pour chaque appareil :
     - Si usure < 10% et statut normal, passage en maintenance + coût maintenance.
-    - Si en maintenance, sortie ou réinitialisation selon compteur.
+    - Si en maintenance, sortie ou réinitialisation selon compteur : en attente de vol de
+      contrôle (controle_a_faire=1), sauf les hélicoptères, remis en service (etat=100).
     - Si crash, passage en maintenance crash (3 jours) + coût maintenance × multiplicateur.
  4. Logue chaque étape et erreur dans le fichier log.
  5. Envoie un mail récapitulatif automatique à la fin du script.
@@ -41,6 +42,7 @@ require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/mail_utils.php';
 require_once __DIR__ . '/../includes/fonctions_financieres.php';
 require_once __DIR__ . '/../includes/fonctions_maintenance.php';
+require_once __DIR__ . '/../includes/fonctions_controle_vol.php';
 require_once __DIR__ . '/../lang.php';
 require_once __DIR__ . '/../includes/config.php';
 if (!isset($_SESSION['lang'])) $_SESSION['lang'] = VA_DEFAULT_LANGUAGE;
@@ -66,7 +68,7 @@ try {
     // Récupérer tous les avions avec le coût de maintenance du type
     $stmt = $pdo->query("
         SELECT f.id, f.immat, f.status, f.etat, f.compteur_immo, f.nb_maintenance, f.controle_a_faire,
-               ft.cout_maintenance, ft.fleet_type AS type_nom
+               ft.cout_maintenance, ft.fleet_type AS type_nom, ft.type AS categorie
         FROM FLOTTE f
         LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id
         WHERE f.actif = 1
@@ -89,6 +91,9 @@ try {
         $controle_a_faire = (int)($avion['controle_a_faire'] ?? 0);
         $cout_maintenance = floatval($avion['cout_maintenance'] ?? 0);
         $type_nom = $avion['type_nom'] ?? '';
+        // Hélicoptère : pas de vol de contrôle, remis en service à la sortie de maintenance
+        $sansControle = categorieSansVolControle((string)($avion['categorie'] ?? ''));
+        $sqlSortieSansControle = "UPDATE FLOTTE SET status = 0, etat = 100, compteur_immo = 0, controle_a_faire = 0 WHERE id = :id";
 
         if ($immat !== '') {
             logMsg("Avion $immat ($type_nom) : état=$etat / statut=$status / compteur_immo=$compteur_immo / coût_maint=$cout_maintenance", $logFile);
@@ -121,23 +126,31 @@ try {
                     // L'appareil passe à status=0 (sélectionnable dans l'ACARS) mais reste bloqué
                     // aux missions normales via controle_a_faire=1, etat=0 jusqu'au vol de contrôle :
                     // etat=100 ne sera remis qu'à la validation de ce vol (marquerControleEffectue)
-                    $sql = "UPDATE FLOTTE SET status = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
+                    $sql = $sansControle ? $sqlSortieSansControle : "UPDATE FLOTTE SET status = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
                     $stmtUp = $pdo->prepare($sql);
                     $stmtUp->execute(['id' => $id]);
                     $count_sortie++;
                     $sortie_immat[] = $immat;
                     // Log sortie maintenance
-                    logMaintenance($pdo, $id, 'sortie', 0, 0, null, "Sortie maintenance usure — $immat (en attente de vol de contrôle)", $logFile);
+                    if ($sansControle) {
+                        logMaintenance($pdo, $id, 'sortie', 0, 100, null, "Sortie maintenance usure — $immat (hélicoptère : remis en service sans vol de contrôle)", $logFile);
+                    } else {
+                        logMaintenance($pdo, $id, 'sortie', 0, 0, null, "Sortie maintenance usure — $immat (en attente de vol de contrôle)", $logFile);
+                    }
                 } elseif ($compteur_immo > 1) {
                     logMsg("L'avion $immat en maintenance, compteur_immo > 1, réinitialisation", $logFile);
                     // status=0 (sélectionnable ACARS), etat=0 + controle_a_faire=1 jusqu'au vol de contrôle
-                    $sql = "UPDATE FLOTTE SET status = 0, etat = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
+                    $sql = $sansControle ? $sqlSortieSansControle : "UPDATE FLOTTE SET status = 0, etat = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
                     $stmtUp = $pdo->prepare($sql);
                     $stmtUp->execute(['id' => $id]);
                     $count_sortie++;
                     $sortie_immat[] = $immat;
                     // Log sortie maintenance
-                    logMaintenance($pdo, $id, 'sortie', 0, 0, null, "Sortie maintenance (réinit.) — $immat (en attente de vol de contrôle)", $logFile);
+                    if ($sansControle) {
+                        logMaintenance($pdo, $id, 'sortie', 0, 100, null, "Sortie maintenance (réinit.) — $immat (hélicoptère : remis en service sans vol de contrôle)", $logFile);
+                    } else {
+                        logMaintenance($pdo, $id, 'sortie', 0, 0, null, "Sortie maintenance (réinit.) — $immat (en attente de vol de contrôle)", $logFile);
+                    }
                 }
 
             } elseif ($status === 2) {
@@ -171,13 +184,17 @@ try {
                     logMsg("L'avion $immat sort de maintenance après crash (3 jours). Réinitialisation compteurs.", $logFile);
                     // Réparé : status=0 pour être sélectionnable dans l'ACARS, mais etat=0 +
                     // controle_a_faire=1 jusqu'au vol de contrôle (bloqué aux missions normales)
-                    $sql = "UPDATE FLOTTE SET status = 0, etat = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
+                    $sql = $sansControle ? $sqlSortieSansControle : "UPDATE FLOTTE SET status = 0, etat = 0, compteur_immo = 0, controle_a_faire = 1 WHERE id = :id";
                     $stmtUp = $pdo->prepare($sql);
                     $stmtUp->execute(['id' => $id]);
                     $count_sortie++;
                     $sortie_immat[] = $immat;
                     // Log sortie maintenance crash
-                    logMaintenance($pdo, $id, 'sortie_crash', 1, 0, null, "Sortie maintenance crash — $immat (en attente de vol de contrôle)", $logFile);
+                    if ($sansControle) {
+                        logMaintenance($pdo, $id, 'sortie_crash', 1, 100, null, "Sortie maintenance crash — $immat (hélicoptère : remis en service sans vol de contrôle)", $logFile);
+                    } else {
+                        logMaintenance($pdo, $id, 'sortie_crash', 1, 0, null, "Sortie maintenance crash — $immat (en attente de vol de contrôle)", $logFile);
+                    }
                 }
             }
         }

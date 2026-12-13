@@ -1456,6 +1456,7 @@ return [
     'doc_maintenance_etape6_title' => 'Post-maintenance check flight',
     'doc_maintenance_etape6_text' => 'On every maintenance exit (wear or crash), the script sets',
     'doc_maintenance_etape6_suite' => 'and flags it as awaiting a check flight (status=0 so it stays selectable in the ACARS, potential etat=0, controle_a_faire=1): until a check flight (MISSIONS.est_controle=1) is logged, the aircraft can only be used for that mission (etat=100 is only restored when the check flight is validated).',
+    'doc_maintenance_etape6_helico' => 'Exception: a helicopter (Helico category) has no check flight to do. When it leaves maintenance (wear or crash), it goes straight back into service (status=0, etat=100, controle_a_faire=0).',
     'doc_maintenance_automatisation_title' => 'Automation & Usage',
     'doc_maintenance_automatisation1' => 'This script runs automatically every night (e.g., 2am).',
     'doc_maintenance_automatisation2' => 'In case of anomaly, check the log',

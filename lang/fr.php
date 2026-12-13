@@ -1456,6 +1456,7 @@ return [
     'doc_maintenance_etape6_title' => 'Vol de contrôle post-maintenance',
     'doc_maintenance_etape6_text' => 'À chaque sortie de maintenance (usure ou crash), le script passe',
     'doc_maintenance_etape6_suite' => 'et le marque en attente de vol de contrôle (status=0 pour rester sélectionnable dans l\'ACARS, potentiel etat=0, controle_a_faire=1) : tant qu\'un vol avec la mission de contrôle (MISSIONS.est_controle=1) n\'est pas enregistré, l\'appareil n\'est utilisable que pour cette mission (etat=100 n\'est remis qu\'à la validation du vol de contrôle).',
+    'doc_maintenance_etape6_helico' => 'Exception : un hélicoptère (catégorie Helico) n\'a pas de vol de contrôle à faire. À sa sortie de maintenance (usure ou crash), il est remis en service directement (status=0, etat=100, controle_a_faire=0).',
     'doc_maintenance_etape5_mail' => 'Envoie un mail récapitulatif à l\'administrateur avec la liste des appareils entrés/sortis de maintenance.',
     'doc_maintenance_automatisation_title' => 'Automatisation & utilisation',
     'doc_maintenance_automatisation1' => 'Ce script est lancé automatiquement chaque nuit (ex : 2h du matin).',

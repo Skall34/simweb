@@ -1459,6 +1459,7 @@ return [
     'doc_maintenance_etape6_title' => 'Vuelo de control post-mantenimiento',
     'doc_maintenance_etape6_text' => 'En cada salida de mantenimiento (desgaste o accidente), el script pone',
     'doc_maintenance_etape6_suite' => 'y la marca como pendiente de vuelo de control (status=0 para seguir seleccionable en el ACARS, potencial etat=0, controle_a_faire=1): hasta que no se registre un vuelo de control (MISSIONS.est_controle=1), la aeronave solo puede usarse para esa misión (etat=100 solo vuelve al validar el vuelo de control).',
+    'doc_maintenance_etape6_helico' => 'Excepción: un helicóptero (categoría Helico) no tiene que hacer vuelo de control. Al salir de mantenimiento (desgaste o accidente), vuelve directamente al servicio (status=0, etat=100, controle_a_faire=0).',
     'doc_maintenance_automatisation_title' => 'Automatización y uso',
     'doc_maintenance_automatisation1' => 'Este script se ejecuta automáticamente cada noche (por ejemplo, 2am).',
     'doc_maintenance_automatisation2' => 'En caso de anomalía, consulte el registro',

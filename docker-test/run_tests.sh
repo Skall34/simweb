@@ -233,6 +233,18 @@ check_eq "M5 garde-fou boucle : F-TEST2 toujours controle_a_faire=1" "1" "$(sq "
 check_eq "M6 garde-fou boucle : F-TEST3 toujours controle_a_faire=1" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST3'")"
 fl=$(immats '')
 check_in "M7 F-TEST3 présent dans api_getFlotte (sélectionnable ACARS)" "F-TEST3" "$fl"
+# Hélicoptère (F-TEST4, H125, catégorie Helico) : pas de vol de contrôle, remis en service à la sortie (JF, 13/12/2026)
+# Attendu : status etat controle_a_faire compteur_immo
+etatH() { sq "SELECT CONCAT(status,' ',ROUND(etat),' ',controle_a_faire,' ',compteur_immo) FROM FLOTTE WHERE immat='F-TEST4'"; }
+sq "UPDATE FLOTTE SET status=1, etat=0, compteur_immo=1, controle_a_faire=0 WHERE immat='F-TEST4'"
+timeout 60 docker exec -e SIMWEB_MAIL_SUMMARY=0 simweb-web-test sh -c 'cd /var/www/html && php scripts/maintenance.php' >/dev/null 2>&1
+check_eq "M8 hélico, sortie maintenance usure : en service sans vol de contrôle" "0 100 0 0" "$(etatH)"
+check_in "M8b hélico : MAINTENANCES_LOG le dit" "hélicoptère : remis en service" "$(sq "SELECT commentaire FROM MAINTENANCES_LOG WHERE appareil_id=(SELECT id FROM FLOTTE WHERE immat='F-TEST4') ORDER BY id DESC LIMIT 1")"
+sq "UPDATE FLOTTE SET status=2, etat=0, compteur_immo=3, controle_a_faire=0 WHERE immat='F-TEST4'"
+timeout 60 docker exec -e SIMWEB_MAIL_SUMMARY=0 simweb-web-test sh -c 'cd /var/www/html && php scripts/maintenance.php' >/dev/null 2>&1
+check_eq "M9 hélico, sortie maintenance crash : en service sans vol de contrôle" "0 100 0 0" "$(etatH)"
+check_eq "M10 avion (F-TEST3) toujours en attente de contrôle après ces passages" "1" "$(sq "SELECT controle_a_faire FROM FLOTTE WHERE immat='F-TEST3'")"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0, controle_a_faire=0 WHERE immat='F-TEST4'"
 
 echo "== 8. Sécurité : paramètre lang et échappement (rapport_grades) =="
 CL=$(mktemp); CA=$(mktemp)
