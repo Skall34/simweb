@@ -386,6 +386,7 @@ return [
     // --- Page : admin_airports ---
     'admin_airports_title' => 'Administración de Aeropuertos',
     'admin_airports_ident_label' => 'Ident (código OACI) *:',
+    'admin_airports_ident_readonly_label' => 'Código OACI:',
     'admin_airports_search_button' => 'Buscar',
     'admin_airports_type_label' => 'Tipo:',
     'admin_airports_select_option' => 'Seleccionar',

@@ -176,6 +176,11 @@ try {
                 </select>
             </label>
 
+            <!-- ICAO recherché, rappelé en lecture seule (la valeur envoyée est le champ caché ci-dessus) -->
+            <label><?= t('admin_airports_ident_readonly_label') ?>
+                <input class="form-input" value="<?= htmlspecialchars($aeroport['ident']) ?>" readonly>
+            </label>
+
             <label><?= t('admin_airports_name_label') ?>
                 <input name="name" class="form-input" value="<?= htmlspecialchars($aeroport['name']) ?>">
             </label>

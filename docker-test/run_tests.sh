@@ -214,6 +214,13 @@ r=$(curl -s -b "$CJ" "$BASE/admin/admin_surfaces.php"); check_in "P12 admin_surf
 r=$(curl -s -b "$CJ" -X POST "$BASE/admin/admin_aeroport.php" --data-urlencode "action=rechercher" --data-urlencode "ident=AA06")
 check_in "P13 admin_aeroport AA06 affiche le select surfaces" 'name="pistes[' "$r"
 check_in "P14 select surfaces alimente par SURFACES (libelle seul, value=code)" 'value="UNK">Inconnu</option>' "$r"
+# ICAO recherché rappelé en lecture seule juste au-dessus du nom (JF, 16/12/2026 : il disparaissait de la page)
+check_in "P15 ICAO recherché affiché en lecture seule" 'value="AA06" readonly' "$r"
+check_eq "P15b champ ICAO juste avant le nom" "ok" "$(printf '%s' "$r" | tr -d '\n' | grep -q 'value="AA06" readonly>[[:space:]]*</label>[[:space:]]*<label>Nom :' && echo ok || echo ko)"
+r=$(curl -s -b "$CJ" -X POST "$BASE/admin/admin_aeroport.php" --data-urlencode "action=rechercher" --data-urlencode "ident= zz9q ")
+check_in "P15c ICAO inconnu (création) : rappelé en majuscules, sans espaces" 'value="ZZ9Q" readonly' "$r"
+r=$(curl -s -b "$CJ" -X POST "$BASE/admin/admin_aeroport.php" --data-urlencode "action=rechercher" --data-urlencode 'ident=X"><B>')
+not_in "P15d ICAO saisi échappé (pas de HTML injecté)" '"><B>" readonly' "$r"
 rm -f "$CJ"
 
 echo "== 7. Script maintenance : status=0 dès la sortie (sélectionnable ACARS) =="
@@ -362,16 +369,19 @@ sq "INSERT INTO FLEET_TYPE (fleet_type,type,cout_horaire,cout_appareil,cout_main
 sq "INSERT INTO FLOTTE (fleet_type,immat,localisation,hub,status,etat,fuel_restant,compteur_immo,en_vol,nb_maintenance,Actif) SELECT id,'F-TESTF','$DEP1','$DEP1',0,100,100,0,0,0,1 FROM FLEET_TYPE WHERE fleet_type='Fuel Test'"
 PID=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'"); AID=$(sq "SELECT id FROM FLOTTE WHERE immat='F-TESTF'")
 for a in 0 0 0 1; do sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE(),$PID,$AID,'$DEP1','$ARR1',500,400,'10:00','11:00','01:00:00',$a)"; done
+# crash (note 1, 500 → 0 kg, accepté depuis le 16/12/2026) : écarté des statistiques (JF, 16/12/2026) ;
+# une note 2 et une note absente (anciens vols) restent comptées : 3 vols à 100 kg ci-dessus + 1 note 2 à 100 kg
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule,note_du_vol) VALUES (CURDATE(),$PID,$AID,'$DEP1','$ARR1',500,0,'10:00','11:00','01:00:00',0,1), (CURDATE(),$PID,$AID,'$DEP1','$ARR1',500,400,'10:00','11:00','01:00:00',0,2)"
 FS=$(curl -s "$BASE/api/api_fuel_stats.php")
 ft(){ printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["fleet_types"] as $f){ if($f["label"]=="Fuel Test"){ echo $f[$argv[1]]; } }' "$1"; }
 check_eq "U1 unité annoncée : kg" "kg" "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["units"]["fuel"];')"
 not_in "U2 plus aucun champ en litres" "_l_per_" "$FS"
 not_in "U2b plus de total_fuel_l" '"total_fuel_l"' "$FS"
-check_eq "U3 vol annulé écarté (3 vols)" "3" "$(ft nb_vols)"
-check_eq "U4 total_fuel_kg = 3 x 100" "300" "$(ft total_fuel_kg)"
+check_eq "U3 vol annulé et crash (note 1) écartés, note 2 gardée (4 vols)" "4" "$(ft nb_vols)"
+check_eq "U4 total_fuel_kg = 4 x 100 (pas les 500 kg du crash)" "400" "$(ft total_fuel_kg)"
 check_eq "U5 conso_kg_per_h = 100" "100" "$(ft conso_kg_per_h)"
 NM=$(ft total_nm); CNM=$(ft conso_kg_per_nm)
-check_eq "U6 conso_kg_per_nm = total_fuel_kg / total_nm" "$(php -r "echo round(300/$NM,4);")" "$CNM"
+check_eq "U6 conso_kg_per_nm = total_fuel_kg / total_nm" "$(php -r "echo round(400/$NM,4);")" "$CNM"
 check_in "U7 global en kg" '"conso_kg_per_nm"' "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo json_encode($d["global"]);')"
 check_eq "U7b prix_kg présent, égal à prix_litre (ancien nom gardé)" "ok" "$(printf '%s' "$FS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (array_key_exists("prix_kg",$d) && $d["prix_kg"]===$d["prix_litre"]) ? "ok" : "ko";')"
 # un vol sans durée (temps_vol 00:00:00) ne compte pas dans la conso horaire (09/12/2026)

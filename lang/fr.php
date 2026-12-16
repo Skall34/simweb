@@ -384,6 +384,7 @@ return [
     // --- Page : admin_airports ---
     'admin_airports_title' => 'Administration des Aéroports',
     'admin_airports_ident_label' => 'Ident (code ICAO) * :',
+    'admin_airports_ident_readonly_label' => 'Code ICAO :',
     'admin_airports_search_button' => 'Rechercher',
     'admin_airports_type_label' => 'Type :',
     'admin_airports_select_option' => 'Sélectionner',
