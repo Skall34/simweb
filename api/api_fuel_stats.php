@@ -26,6 +26,8 @@
  1. Liste les FLEET_TYPE avec le nombre d'appareils actifs de la FLOTTE.
  2. Récupère les vols non annulés (fuel_depart > fuel_arrivee) avec la distance
     orthodromique (haversine, NM) entre aéroports de départ/arrivée et la durée.
+    Les crashs (note_du_vol = 1) sont écartés (16/12/2026) : depuis que l'arrivée à 0 kg est
+    acceptée, ils comptaient tout le carburant du départ (le trim IQR ne les retirait pas).
  3. Agrège par fleet_type avec trim IQR des outliers (voir fonctions_fuel_stats.php).
 
  Utilisation (deux appelants : toute évolution de la réponse doit être vérifiée des deux côtés) :
@@ -75,6 +77,7 @@ try {
         WHERE c.annule = 0
           AND c.fuel_depart > c.fuel_arrivee
           AND c.fuel_depart > 0
+          AND (c.note_du_vol IS NULL OR c.note_du_vol <> 1)
     ")->fetchAll(PDO::FETCH_ASSOC);
 
     // 3. Prix du carburant au kg (variable prix_litre_essence ; affichage d'un coût estimé côté client)
