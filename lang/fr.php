@@ -1809,7 +1809,7 @@ Coût total maintenance : 1 000,00 €
     'saisie_manuelle_err_dep_futur' => 'Le départ ne peut pas être dans le futur.',
     'saisie_manuelle_err_arr_futur' => 'L\'arrivée ne peut pas être dans le futur.',
     'saisie_manuelle_err_traitement' => 'Erreur lors de l\'enregistrement du vol. Réessayez ou prévenez un administrateur.',
-    'saisie_manuelle_rejet_carburant' => "Vol rejeté : carburant départ/arrivée/consommation à 0",
+    'saisie_manuelle_rejet_carburant' => "Vol rejeté : carburant au départ ou consommation à 0",
     'saisie_manuelle_rejet_pilote' => "Pilote '{callsign}' introuvable.",
     'saisie_manuelle_rejet_avion' => "Avion '{immat}' introuvable ou inactif.",
     'saisie_manuelle_rejet_mission' => "Mission '{mission}' incompatible avec un appareil de type {type}.",

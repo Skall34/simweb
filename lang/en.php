@@ -1808,7 +1808,7 @@ Total maintenance cost: 1,000.00 €
     'saisie_manuelle_err_dep_futur' => 'Departure cannot be in the future.',
     'saisie_manuelle_err_arr_futur' => 'Arrival cannot be in the future.',
     'saisie_manuelle_err_traitement' => 'Error while recording the flight. Try again or contact an administrator.',
-    'saisie_manuelle_rejet_carburant' => "Flight rejected: departure fuel, arrival fuel or fuel used is 0.",
+    'saisie_manuelle_rejet_carburant' => "Flight rejected: departure fuel or fuel used is 0.",
     'saisie_manuelle_rejet_pilote' => "Pilot '{callsign}' not found.",
     'saisie_manuelle_rejet_avion' => "Aircraft '{immat}' not found or inactive.",
     'saisie_manuelle_rejet_mission' => "Mission '{mission}' cannot be flown with this type of aircraft ({type}).",

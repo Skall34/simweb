@@ -408,7 +408,9 @@ function mettreAJourFlotte($immat, $fuel_arr, $callsign, $arrivee, $logFile = nu
         $logFile = dirname(__DIR__) . '/scripts/logs/import_vol.log';
     }
 
-    if (!$immat || !$fuel_arr || !$callsign || !$arrivee) {
+    // 0 kg à l'arrivée est une valeur réelle (crash, panne sèche, acceptée depuis le 16/12/2026) :
+    // seul un carburant absent bloque la mise à jour (avant : !$fuel_arr, l'avion restait au départ)
+    if (!$immat || $fuel_arr === null || $fuel_arr === '' || !$callsign || !$arrivee) {
         error_log("[mettreAJourFlotte] ⚠ Paramètres manquants: " . print_r([
             'immat' => $immat,
             'fuel_arr' => $fuel_arr,

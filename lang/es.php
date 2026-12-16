@@ -1811,7 +1811,7 @@ Costo total mantenimiento: 1.000,00 €
     'saisie_manuelle_err_dep_futur' => 'La salida no puede estar en el futuro.',
     'saisie_manuelle_err_arr_futur' => 'La llegada no puede estar en el futuro.',
     'saisie_manuelle_err_traitement' => 'Error al registrar el vuelo. Inténtalo de nuevo o avisa a un administrador.',
-    'saisie_manuelle_rejet_carburant' => "Vuelo rechazado: combustible de salida, de llegada o consumo a 0.",
+    'saisie_manuelle_rejet_carburant' => "Vuelo rechazado: combustible de salida o consumo a 0.",
     'saisie_manuelle_rejet_pilote' => "Piloto '{callsign}' no encontrado.",
     'saisie_manuelle_rejet_avion' => "Aeronave '{immat}' no encontrada o inactiva.",
     'saisie_manuelle_rejet_mission' => "La misión '{mission}' no es compatible con este tipo de aeronave ({type}).",

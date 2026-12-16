@@ -134,10 +134,14 @@ try {
         $erreurs[] = "Note du vol invalide ($note) pour le vol";
     }
 
-    // 2. Contrôle carburant nul (fuel_dep, fuel_arr, conso à 0)
+    // 2. Contrôle carburant nul : départ à 0 (carburant non lu) ou consommation à 0.
+    // Une arrivée à 0 est réelle (crash, panne sèche) : acceptée depuis le 16/12/2026.
     $conso = $departure_fuel - $arrival_fuel;
-    if ($departure_fuel == 0 || $arrival_fuel == 0 || $conso == 0) {
-        $erreurs[] = "Vol rejeté automatiquement : carburant départ, arrivée et consommation à 0";
+    if ($departure_fuel == 0 || $conso == 0) {
+        $erreurs[] = "Vol rejeté automatiquement : carburant au départ ou consommation à 0";
+    } elseif ($arrival_fuel == 0 && !is_numeric(str_replace(',', '.', trim($data['arrival_fuel'])))) {
+        // illisible (ex. "abc") : floatval donne 0, refusé comme avant que l'arrivée à 0 soit acceptée
+        $erreurs[] = "Vol rejeté automatiquement : carburant à l'arrivée illisible";
     }
 
     // 3. Vérification du pilote

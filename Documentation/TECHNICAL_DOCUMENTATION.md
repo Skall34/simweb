@@ -397,7 +397,7 @@ Tous les endpoints sont dans le dossier `api/` et retournent du JSON.
 2. Pilote existe et actif
 3. Avion existe et actif
 4. Codes ICAO valides
-5. Fuel départ/arrivée/conso > 0
+5. Fuel départ et conso ≠ 0 (une arrivée à 0 est acceptée : crash, panne sèche, depuis le 16/12/2026)
 6. Note entre 1 et 10
 7. **Détection doublon** (même pilote, route, payload, fuel, mission - NOTE EXCLUE)
 

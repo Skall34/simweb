@@ -2019,12 +2019,12 @@ rj33(){ curl -s -b "$CJ33" -c "$CJ33" -o /dev/null "$BASE/pages/saisie_manuelle.
   --data-urlencode "note_du_vol=8" --data "mission=$5" --data-urlencode "commentaire=$6" --data-urlencode "${7:-x=}"; }
 CTL33=$(sq "SELECT HEX(libelle) FROM MISSIONS WHERE est_controle=1 AND active<>0 LIMIT 1" | sed 's/../%&/g')
 r=$(rj33 en F-TEST1 0 0 Vol%20Libre SM33REJ)
-check_in "SM33f anglais : carburant à 0" "Flight rejected: departure fuel, arrival fuel or fuel used is 0." "$r"
+check_in "SM33f anglais : carburant à 0" "Flight rejected: departure fuel or fuel used is 0." "$r"
 not_in "SM33f2 anglais : motif français absent de l'écran" "Vol rejeté" "$r"
 r=$(rj33 es F-TEST1 0 0 Vol%20Libre SM33REJ)
-check_in "SM33g espagnol : carburant à 0" "Vuelo rechazado: combustible de salida, de llegada o consumo a 0." "$r"
+check_in "SM33g espagnol : carburant à 0" "Vuelo rechazado: combustible de salida o consumo a 0." "$r"
 r=$(rj33 fr F-TEST1 0 0 Vol%20Libre SM33REJ)
-check_in "SM33h français : motif inchangé" "Vol rejeté : carburant départ/arrivée/consommation à 0" "$r"
+check_in "SM33h français : motif à l'écran" "Vol rejeté : carburant au départ ou consommation à 0" "$r"
 r=$(rj33 en F-ZZZZ 500 400 Vol%20Libre SM33REJ)
 check_in "SM33i anglais : avion introuvable" "Aircraft &#039;F-ZZZZ&#039; not found or inactive." "$r"
 r=$(rj33 en F-TEST1 500 400 "$CTL33" SM33REJ)
@@ -2317,5 +2317,75 @@ sq "UPDATE FLOTTE SET mode_achat='comptant', nb_annees_credit=0, nb_mois_restant
 sq "DELETE FROM PILOTES WHERE callsign='TSTCRD'"; rm -f "$C42"
 
 echo
+echo "== 43. Carburant à l'arrivée à 0 (crash, panne sèche) accepté ; départ ou consommation à 0 refusés (16/12/2026) =="
+# Cas réel (JF, 16/12/2026) : crash, SimAddon envoie arrival_fuel=0 ; refusé (« carburant départ, arrivée et consommation à 0 »)
+# alors qu'un seul chiffre valait 0. Requête au format de SimAddon 6.1.3 (décimales, note 1 = crash).
+P43=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'")
+sq "DELETE FROM simaddon_tokens WHERE token='token-43'; INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($P43,'token-43',NULL)"
+sq "DELETE FROM Live_FLIGHTS; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, reservee=0, compteur_immo=0, actif=1 WHERE immat='F-TEST1'"
+# vol43 <fuel départ> <fuel arrivée> <jour> <note>
+vol43(){ curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+  --data "departure_fuel=$1" --data "arrival_fuel=$2" --data "departure_time=$3T20:48:57" --data "arrival_time=$3T21:41:46" --data "payload=360.00" --data "note_du_vol=$4" \
+  --data "mission=Vol%20Libre" --data-urlencode "commentaire=CF43 Landing speed : 0,00 Knts (F.R. V6.1.3)" --data "stall_ok=0" --data "engine_cut_ok=0" --data "session_token=token-43"; }
+sq "UPDATE FLOTTE SET localisation='$DEP1', fuel_restant=400, dernier_utilisateur=NULL WHERE immat='F-TEST1'"
+r=$(vol43 57.00 0.00 2026-07-02 1.00)
+check_in "CF1 crash, carburant à l'arrivée à 0 : vol accepté" '"status":"success"' "$r"
+check_eq "CF1b vol enregistré avec 57 → 0" "57.00 0.00" "$(sq "SELECT CONCAT(fuel_depart,' ',fuel_arrivee) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43 AND fuel_depart=57 ORDER BY id DESC LIMIT 1")"
+# testeur (16/12/2026) : suite du parcours après le crash (flotte, maintenance crash, pas de rejet)
+check_eq "CF1c flotte : carburant restant de l'avion à 0" "0" "$(sq "SELECT fuel_restant FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "CF1f flotte : avion posé à l'aéroport d'arrivée du crash" "$ARR1" "$(sq "SELECT localisation FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "CF1g flotte : dernier utilisateur = le pilote du crash" "$P43" "$(sq "SELECT IFNULL(dernier_utilisateur,'NULL') FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "CF1d note 1 avec arrivée à 0 : avion en maintenance crash (status=2)" "2" "$(sq "SELECT status FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "CF1e aucun rejet enregistré pour le vol du crash" "0" "$(sq "SELECT COUNT(*) FROM VOLS_REJETES WHERE commentaire LIKE 'CF43%' AND departure_fuel=57")"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0 WHERE immat='F-TEST1'"
+N43=$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43")
+r=$(vol43 0.00 0.00 2026-07-03 8.00)
+check_in "CF2 carburant au départ à 0 : refusé (JSON : accents échappés)" "ou consommation" "$r"
+r=$(vol43 500.00 500.00 2026-07-04 8.00)
+check_in "CF3 consommation à 0 (départ = arrivée) : refusé" "ou consommation" "$r"
+check_in "CF3b refus en HTTP 422 (SimAddon garde le vol)" "HTTP422" "$r"
+check_eq "CF3c aucun vol ajouté au carnet par CF2 et CF3" "$N43" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43")"
+r=$(vol43 520.00 410.00 2026-07-05 8.00)
+check_in "CF4 vol normal : toujours accepté" '"status":"success"' "$r"
+# testeur : même crash envoyé par SimAddon 6.1.1 / 6.1.2 sous Windows FR (heure ToShortTimeString « 20:48 », note « 1,00 »)
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0 WHERE immat='F-TEST1'"
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+  --data "departure_fuel=58.00" --data "arrival_fuel=0.00" --data "departure_time=20:48" --data "arrival_time=21:41" --data "payload=360.00" --data-urlencode "note_du_vol=1,00" \
+  --data "mission=Vol%20Libre" --data-urlencode "commentaire=CF43 Landing speed : 0,00 Knts (F.R. V6.1.2)" --data "stall_ok=0" --data "engine_cut_ok=0" --data "tracegps=" --data "session_token=token-43")
+check_in "CF7 crash en 6.1.2 (Windows FR), arrivée 0.00 : vol accepté" '"status":"success"' "$r"
+check_eq "CF7b note 1 enregistrée (crash), carburant 58 → 0" "58.00 0.00 1" "$(sq "SELECT CONCAT(fuel_depart,' ',fuel_arrivee,' ',note_du_vol) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43 AND fuel_depart=58 ORDER BY id DESC LIMIT 1")"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0 WHERE immat='F-TEST1'"
+# valeur illisible : floatval donne 0 ; refusée avant le 16/12 (arrivée à 0), elle doit le rester
+N43=$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43")
+r=$(vol43 530.00 abc 2026-07-06 8.00)
+check_in "CF8 carburant à l'arrivée illisible (« abc ») : refusé" "illisible" "$r"
+check_eq "CF8b aucun vol ajouté au carnet" "$N43" "$(sq "SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P43")"
+sq "UPDATE FLOTTE SET localisation='$DEP1', fuel_restant=400 WHERE immat='F-TEST1'"
+r=$(vol43 531.00 "0,00" 2026-07-07 8.00)
+check_in "CF8c « 0,00 » (virgule) : lu comme 0, accepté" '"status":"success"' "$r"
+# testeur : panne sèche sans crash (note 8) : l'avion est bien posé à l'arrivée, 0 kg, et reste disponible
+check_eq "CF8d panne sèche (note 8) : flotte à l'arrivée, 0 kg, status 0" "0 $ARR1 0" "$(sq "SELECT CONCAT(fuel_restant,' ',localisation,' ',status) FROM FLOTTE WHERE immat='F-TEST1'")"
+sq "UPDATE FLOTTE SET status=0, etat=100, compteur_immo=0 WHERE immat='F-TEST1'"
+# saisie manuelle : même règle
+CJ43=$(mktemp)
+curl -s -c "$CJ43" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+D43=$(date -d '-1 day' +%Y-%m-%d)
+sm43(){ curl -s -b "$CJ43" -c "$CJ43" -o /dev/null "$BASE/pages/saisie_manuelle.php?lang=fr"
+  curl -s -b "$CJ43" -X POST "$BASE/pages/saisie_manuelle.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+  --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR1" --data-urlencode "departure_fuel=$1" --data-urlencode "arrival_fuel=$2" \
+  --data-urlencode "departure_datetime=${D43}T$3" --data-urlencode "arrival_datetime=${D43}T$4" --data-urlencode "payload=0" \
+  --data-urlencode "note_du_vol=8" --data-urlencode "mission=Vol Libre" --data-urlencode "commentaire=CF43SM"; }
+sq "UPDATE FLOTTE SET localisation='$DEP1', fuel_restant=400 WHERE immat='F-TEST1'"
+r=$(sm43 61 0 06:00 07:00)
+check_in "CF5 saisie manuelle, arrivée à 0 : vol ajouté" "Vol ajouté avec succès" "$r"
+not_in "CF5b saisie manuelle, arrivée à 0 : pas de rejet carburant" "consommation à 0" "$r"
+check_eq "CF5c saisie manuelle, arrivée à 0 : flotte mise à jour (0 kg, à l'arrivée)" "0 $ARR1" "$(sq "SELECT CONCAT(fuel_restant,' ',localisation) FROM FLOTTE WHERE immat='F-TEST1'")"
+r=$(sm43 470 abc 10:00 11:00)
+check_in "CF9 saisie manuelle, carburant à l'arrivée illisible : refusé par le formulaire" "Carburant à l&#039;arrivée invalide." "$r"
+r=$(sm43 450 450 08:00 09:00)
+check_in "CF6 saisie manuelle, consommation à 0 : refusé" "Vol rejeté : carburant au départ ou consommation à 0" "$r"
+rm -f "$CJ43"
+sq "DELETE FROM VOLS_REJETES WHERE commentaire LIKE 'CF43%'; DELETE FROM simaddon_tokens WHERE token='token-43'; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, compteur_immo=0 WHERE immat='F-TEST1'"
+
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

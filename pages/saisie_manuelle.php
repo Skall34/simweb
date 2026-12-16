@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$form['departure_icao'] || strlen($form['departure_icao']) !== 4) $erreurs[] = t('saisie_manuelle_err_icao_dep');
         if (!$form['arrival_icao'] || strlen($form['arrival_icao']) !== 4) $erreurs[] = t('saisie_manuelle_err_icao_arr');
         if ($form['departure_fuel'] === '' || floatval($form['departure_fuel']) < 0) $erreurs[] = t('saisie_manuelle_err_fuel_dep');
-        if ($form['arrival_fuel'] === '' || floatval($form['arrival_fuel']) < 0) $erreurs[] = t('saisie_manuelle_err_fuel_arr');
+        if ($form['arrival_fuel'] === '' || floatval($form['arrival_fuel']) < 0 || !is_numeric(str_replace(',', '.', trim($form['arrival_fuel'])))) $erreurs[] = t('saisie_manuelle_err_fuel_arr');
         if (floatval($form['departure_fuel']) < floatval($form['arrival_fuel'])) $erreurs[] = t('saisie_manuelle_err_fuel_ordre');
         if (!$form['departure_datetime']) $erreurs[] = t('saisie_manuelle_err_date_dep');
         if (!$form['arrival_datetime']) $erreurs[] = t('saisie_manuelle_err_date_arr');
@@ -153,10 +153,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // 1) Contrôles supplémentaires (doublon, pilote/avion, carburant non nul)
                 $erreurs_proc = [];  // en français : log, VOLS_REJETES, mails
                 $erreurs_ecran = []; // les mêmes motifs dans la langue du site
-                // carburant et conso
+                // carburant au départ ou consommation à 0 (une arrivée à 0 est réelle : crash, panne sèche)
                 $conso = $departure_fuel - $arrival_fuel;
-                if ($departure_fuel == 0 || $arrival_fuel == 0 || $conso == 0) {
-                    $erreurs_proc[] = "Vol rejeté : carburant départ/arrivée/consommation à 0";
+                if ($departure_fuel == 0 || $conso == 0) {
+                    $erreurs_proc[] = "Vol rejeté : carburant au départ ou consommation à 0";
                     $erreurs_ecran[] = t('saisie_manuelle_rejet_carburant');
                 }
 
