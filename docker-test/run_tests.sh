@@ -2397,5 +2397,20 @@ check_in "CF6 saisie manuelle, consommation à 0 : refusé" "Vol rejeté : carbu
 rm -f "$CJ43"
 sq "DELETE FROM VOLS_REJETES WHERE commentaire LIKE 'CF43%'; DELETE FROM simaddon_tokens WHERE token='token-43'; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, compteur_immo=0 WHERE immat='F-TEST1'"
 
+echo "== 44. Détails d'un vol : retours à la ligne du commentaire (événements du vol de SimAddon) conservés (22/12/2026) =="
+# SimAddon écrit « Événements du vol : » puis un événement par ligne (AppendLine, CRLF) dans le commentaire ; le HTML les écrasait en une ligne
+J44='{"Pirep":"Événements du vol :\r\n21/12/2026 22:06 — Coupure moteur 2\r\n21/12/2026 22:14 — Redémarrage moteur 2\r\n21/12/2026 22:29 — Arrêt moteurs <b>x</b>"}'
+F44=_fd44.json; printf '%s' "$J44" > "$F44"   # par fichier : curl.exe (Windows) enverrait les accents en page de code locale, JSON invalide
+r=$(curl -s -X POST "$BASE/includes/flight_details_table.php" --data-urlencode "details@$F44")
+rm -f "$F44"
+check_eq "FD1 un <br /> entre chacun des 4 lignes du commentaire (3 retours)" "3" "$(printf '%s' "$r" | grep -o '<br />' | wc -l | tr -d ' ')"
+check_in "FD2 le texte des événements est présent" "Coupure moteur 2" "$r"
+check_in "FD3 le HTML saisi reste échappé (pas d'injection)" "&lt;b&gt;x&lt;/b&gt;" "$r"
+not_in "FD4 pas de balise <b> réelle" "<b>x</b>" "$r"
+check_in "FD4b la réponse est bien le tableau des détails (pas une erreur)" 'class="fd-table"' "$r"
+r=$(curl -s -X POST "$BASE/includes/flight_details_table.php" --data-urlencode 'details={"Pirep":"Landing speed : 120 Knts"}')
+check_in "FD5a commentaire sur une ligne : tableau renvoyé" "Landing speed : 120 Knts" "$r"
+not_in "FD5 commentaire sur une ligne : pas de <br /> ajouté" "<br />" "$r"
+
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

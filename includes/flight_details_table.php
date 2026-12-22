@@ -76,7 +76,7 @@ ob_start();
     <tr><td class="fd-label">Mission</td><td class="fd-value"><?= htmlspecialchars($details["Mission"] ?? '') ?></td></tr>
     <tr>
         <td class="fd-label">Pirep</td>
-        <td class="fd-value"><?= htmlspecialchars($details["Pirep"] ?? '') ?></td>
+        <td class="fd-value"><?= nl2br(htmlspecialchars($details["Pirep"] ?? '')) ?></td>
     </tr>
 </table>
 
