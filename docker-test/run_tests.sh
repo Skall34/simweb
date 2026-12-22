@@ -2397,20 +2397,50 @@ check_in "CF6 saisie manuelle, consommation à 0 : refusé" "Vol rejeté : carbu
 rm -f "$CJ43"
 sq "DELETE FROM VOLS_REJETES WHERE commentaire LIKE 'CF43%'; DELETE FROM simaddon_tokens WHERE token='token-43'; UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, en_vol=0, compteur_immo=0 WHERE immat='F-TEST1'"
 
-echo "== 44. Détails d'un vol : retours à la ligne du commentaire (événements du vol de SimAddon) conservés (22/12/2026) =="
-# SimAddon écrit « Événements du vol : » puis un événement par ligne (AppendLine, CRLF) dans le commentaire ; le HTML les écrasait en une ligne
-J44='{"Pirep":"Événements du vol :\r\n21/12/2026 22:06 — Coupure moteur 2\r\n21/12/2026 22:14 — Redémarrage moteur 2\r\n21/12/2026 22:29 — Arrêt moteurs <b>x</b>"}'
-F44=_fd44.json; printf '%s' "$J44" > "$F44"   # par fichier : curl.exe (Windows) enverrait les accents en page de code locale, JSON invalide
-r=$(curl -s -X POST "$BASE/includes/flight_details_table.php" --data-urlencode "details@$F44")
-rm -f "$F44"
-check_eq "FD1 un <br /> entre chacun des 4 lignes du commentaire (3 retours)" "3" "$(printf '%s' "$r" | grep -o '<br />' | wc -l | tr -d ' ')"
-check_in "FD2 le texte des événements est présent" "Coupure moteur 2" "$r"
-check_in "FD3 le HTML saisi reste échappé (pas d'injection)" "&lt;b&gt;x&lt;/b&gt;" "$r"
-not_in "FD4 pas de balise <b> réelle" "<b>x</b>" "$r"
-check_in "FD4b la réponse est bien le tableau des détails (pas une erreur)" 'class="fd-table"' "$r"
-r=$(curl -s -X POST "$BASE/includes/flight_details_table.php" --data-urlencode 'details={"Pirep":"Landing speed : 120 Knts"}')
-check_in "FD5a commentaire sur une ligne : tableau renvoyé" "Landing speed : 120 Knts" "$r"
-not_in "FD5 commentaire sur une ligne : pas de <br /> ajouté" "<br />" "$r"
+echo "== 44. Détails d'un vol : commentaire (Pirep) en bloc pleine largeur, événements du vol en tableau heure / événement (22/12/2026) =="
+# SimAddon écrit le texte du pilote, puis « Événements du vol : » et un événement par ligne (CRLF) ; le HTML écrasait les retours à la ligne
+# JSON envoyé par fichier : curl.exe (Windows) enverrait les accents en page de code locale, JSON invalide
+fd44(){ printf '%s' "$1" > _fd44.json; curl -s -X POST "$BASE/includes/flight_details_table.php" --data-urlencode "details@_fd44.json"; rm -f _fd44.json; }
+r=$(fd44 '{"Date vol":"21-12-2026","Pirep":"Landing speed : 74,81 Knts\r\nTakeoff weight : 3601,59 Kg\r\nÉvénements du vol :\r\n21/12/2026 22:06 — Coupure moteur 2\r\n21/12/2026 22:14 — Redémarrage moteur 2\r\n21/12/2026 22:28 — Décrochage — Vs 132 kt (volets sortis)\r\n21/12/2026 22:29 — Arrêt moteurs <b>x</b>"}')
+check_in "FD0 la réponse est bien le tableau des détails" 'class="fd-table"' "$r"
+check_eq "FD1 un tableau de 4 événements (une ligne par événement)" "4" "$(printf '%s' "$r" | grep -c 'class="fd-event-time"')"
+check_in "FD2 heure de l'événement : JJ/MM HH:mm" '<td class="fd-event-time">21/12 22:06</td><td>Coupure moteur 2</td>' "$r"
+check_in "FD3 le tiret long du texte de l'événement est conservé" "Décrochage — Vs 132 kt (volets sortis)" "$r"
+check_in "FD4 le titre « Événements du vol » est affiché (sans les deux-points)" '<p class="fd-events-title">Événements du vol</p>' "$r"
+check_in "FD5 le texte du pilote reste dans le bloc commentaires, une ligne par retour" 'Landing speed : 74,81 Knts<br />' "$r"
+not_in "FD6 la ligne de titre n'est pas répétée dans le texte du pilote" "Événements du vol :" "$r"
+check_in "FD7 le HTML saisi reste échappé" "&lt;b&gt;x&lt;/b&gt;" "$r"
+not_in "FD8 pas de balise <b> réelle" "<b>x</b>" "$r"
+check_in "FD9 le bloc fd-comments est présent (déplacé sous la fenêtre par le script de la page)" '<div class="fd-comments">' "$r"
+# commentaire du pilote seul, sur plusieurs lignes
+r=$(fd44 '{"Pirep":"Beau vol\r\nAtterrissage doux <i>1</i>"}')
+check_in "FD10 commentaire seul : lignes séparées par <br />" 'Beau vol<br />' "$r"
+check_in "FD11 commentaire seul : HTML échappé" "&lt;i&gt;1&lt;/i&gt;" "$r"
+not_in "FD12 commentaire seul : pas de tableau d'événements" 'class="fd-events"' "$r"
+# ligne d'événement mal formée : affichée telle quelle, jamais perdue
+r=$(fd44 '{"Pirep":"Événements du vol :\r\n21/12/2026 22:06 — Coupure moteur 2\r\nligne inattendue"}')
+check_in "FD13 ligne qui n'a pas le format d'un événement : conservée dans le texte" 'ligne inattendue' "$r"
+check_eq "FD14 l'événement bien formé est quand même en tableau" "1" "$(printf '%s' "$r" | grep -c 'class="fd-event-time"')"
+# aucun commentaire
+r=$(fd44 '{"Pirep":""}')
+check_in "FD15 sans commentaire : tableau renvoyé" 'class="fd-table"' "$r"
+not_in "FD16 sans commentaire : pas de bloc commentaires" 'fd-comments"' "$r"
+r=$(fd44 '{"Date vol":"21-12-2026"}')
+not_in "FD17 Pirep absent des données : pas de bloc commentaires" 'fd-comments"' "$r"
+
+# pages qui ouvrent la fenêtre : conteneur du bloc commentaires et script qui y déplace fd-comments
+# flights.php n'affiche la fenêtre que si le pilote a un vol : on en pose un (retiré en fin de section)
+P44=$(sq "SELECT id FROM PILOTES WHERE callsign='TEST01'")
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule,pirep_maintenance) VALUES (CURDATE(),$P44,(SELECT id FROM FLOTTE WHERE immat='F-TEST1'),'$DEP1','$ARR1',500,400,'10:00','11:00','01:00:00',0,'FD44')"
+CJ44=$(mktemp)
+curl -s -c "$CJ44" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+for pg44 in flights tableau_vols; do
+  r=$(curl -s -b "$CJ44" "$BASE/pages/$pg44.php?lang=fr")
+  check_in "FD18 $pg44.php : conteneur #vol-modal-comments dans la fenêtre" 'id="vol-modal-comments"' "$r"
+  check_in "FD19 $pg44.php : le script déplace .fd-comments dans ce conteneur" "querySelector('.fd-comments')" "$r"
+done
+rm -f "$CJ44"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pirep_maintenance='FD44'"
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -1099,6 +1099,17 @@ footer {
 .fd-table { width:100%; border-collapse:collapse; }
 .fd-label { font-weight:bold; padding:4px 8px; color:#0d47a1; }
 .fd-value { padding:4px 8px; }
+/* Commentaires du vol (Pirep) : pleine largeur sous les détails et la carte, événements sur deux colonnes */
+.fd-comments { margin-top:14px; border-top:1px solid #d5e0ec; padding-top:10px; }
+.fd-comments-title { margin:0 0 6px; color:#0d47a1; font-size:15px; }
+.fd-comments-text { margin:0 0 8px; }
+.fd-events-title { margin:0 0 4px; font-weight:bold; }
+.fd-events { columns:2; column-gap:36px; }
+.fd-events-table { border-collapse:collapse; width:100%; }
+.fd-events-table tr { break-inside:avoid; }
+.fd-events-table td { padding:2px 14px 2px 0; vertical-align:top; }
+.fd-event-time { color:#0d47a1; white-space:nowrap; font-variant-numeric:tabular-nums; }
+@media (max-width: 700px) { .fd-events { columns:1; } }
 
 /* Reservation page */
 .error-msg { color:#d60000; font-weight:bold; }

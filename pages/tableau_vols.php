@@ -291,6 +291,7 @@ try {
                     </td>
                 </tr>
             </table>
+            <div id="vol-modal-comments"></div>
         </div>
     </div>
 
@@ -349,6 +350,11 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(response => response.text())
             .then(html => {
                 document.getElementById('vol-modal-body').innerHTML = html;
+                // Commentaires (Pirep) : déplacés sous la fenêtre, en pleine largeur
+                var volComments = document.getElementById('vol-modal-comments');
+                volComments.innerHTML = '';
+                var fdComments = document.getElementById('vol-modal-body').querySelector('.fd-comments');
+                if (fdComments) volComments.appendChild(fdComments);
                 document.getElementById('vol-modal').style.display = 'flex';
 
                 // Initialisation de la carte
