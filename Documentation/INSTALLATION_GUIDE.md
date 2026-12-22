@@ -259,7 +259,7 @@ Si vous voulez activer les emails maintenant :
 | **Sécurité** | `TLS` | TLS ou SSL |
 | **Expéditeur** | `SkyWings Admin` | Nom affiché dans emails |
 
-**💡 Conseil :** Laissez vide pour l'instant, configurez après installation.
+**💡 Conseil :** Laissez vide pour l'instant si vous le souhaitez, configurez après installation. Sans SMTP, les nouveaux pilotes ne reçoivent pas leur lien de confirmation : vous devrez valider chaque compte à la main (Admin → Gestion des Pilotes → « Valider sans mail »).
 
 #### **🚀 Étape 4 : Installation**
 
@@ -329,11 +329,12 @@ Cliquez **"Accéder au site"** → Vous êtes redirigé vers la page de connexio
    - Cliquez "Inscription" (ou déconnectez-vous)
    - Créez un compte avec votre vrai callsign (ex: `SKY0001`)
    - Utilisez un mot de passe FORT
+   - Confirmez votre adresse par le lien reçu par mail. Si les mails ne partent pas encore (SMTP non configuré), validez le compte depuis `ADM0001` : Admin → Gestion des Pilotes → votre compte → « Valider sans mail ».
 
 2. **Promouvoir votre compte en Admin :**
    - Reconnectez-vous avec `ADM0001`
    - Menu **Admin → Gestion des Pilotes**
-   - Trouvez votre nouveau compte
+   - Trouvez votre nouveau compte (s'il est encore en attente de confirmation, cliquez d'abord sur « Valider sans mail », ou cochez « Actif » en même temps que « Admin »)
    - Changez **Niveau Admin** à `2` (Super Admin)
    - Cliquez "Modifier"
 
@@ -679,7 +680,8 @@ header {
 - Les pilotes vont sur votre site
 - Cliquez "Inscription"
 - Remplissent le formulaire
-- **Vous devez ensuite les activer** (Admin → Gestion Pilotes → Activer)
+- **Ils confirment leur adresse par le lien reçu par mail** (le compte reste inactif tant qu'ils n'ont pas cliqué ; l'envoi des mails doit donc être configuré)
+- Si le mail n'arrive pas : Admin → Gestion Pilotes → pilote → « Renvoyer le lien » ou « Valider sans mail »
 
 **B. Création manuelle :**
 - Admin → Gestion Pilotes → Ajouter Pilote

@@ -97,7 +97,7 @@ votre-site/<br>
    - Nom de votre Virtual Airline
    - Email de contact
    - URL : `http://votre-ip` (sans `/install/` à la fin !)
-   - SMTP : optionnel, vous pouvez le configurer plus tard
+   - SMTP : optionnel, vous pouvez le configurer plus tard (sans SMTP, les nouveaux pilotes ne reçoivent pas leur lien de confirmation : Admin → Gestion des pilotes → « Valider sans mail »)
 
 5. **Étape 4 - Installation** :
    - Vérifiez le récapitulatif
@@ -196,7 +196,7 @@ sudo tail -50 /var/log/apache2/error.log
    - **Identifiant** : `ADM0001`
    - **Mot de passe** : `admin123`
 
-2. **IMPORTANT** : Créez immédiatement votre propre compte admin et supprimez le compte ADM0001
+2. **IMPORTANT** : Créez immédiatement votre propre compte admin (inscription, puis lien de confirmation reçu par mail ; sans SMTP : « Valider sans mail » sur sa fiche depuis ADM0001) et supprimez le compte ADM0001
 
 3. Personnalisez votre VA dans le menu administration
 

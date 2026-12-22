@@ -115,7 +115,13 @@ colonnes seraient affectées (aucun cas documenté) — d'où `003_pistes_rollba
   et `... LIKE 'mails_actifs'`. Un second passage échoue sur « Duplicate column » : sans
   conséquence. Rollback en fin de fichier (perd les langues et préférences enregistrées).
 
-> Ordre conseillé sur base existante : 010 → 010b → 011 → (code PHP) → 012 → 013 → 014 → 015 → (code PHP du lot 2 des mails).
+- `016_verifications_email.sql` — crée la table `verifications_email` (jeton de validation du compte par mail, une ligne
+  par compte non confirmé, empreinte SHA-256, `ON DELETE CASCADE` vers `PILOTES`). Table neuve : rien à sauvegarder, les
+  pilotes existants ne changent pas. Ordre : migration d'abord, puis le code PHP (`register.php`, `login.php`,
+  `verifier_email.php`, ...) ; l'ancien code ignore la table. Contrôle : `SHOW CREATE TABLE verifications_email`.
+  **Le nouveau code sans la table casse** (inscription, `api_getCallsigns.php` en 500, `comparer_vols.php`, fiche admin d'un compte inactif) : migration d'abord, toujours. Contrôles après : `SHOW CREATE TABLE verifications_email` (FK `fk_verif_pilote` ON DELETE CASCADE, 2 UNIQUE) puis `SELECT COUNT(*) FROM verifications_email` = 0. Rollback en fin de fichier : restaurer d'abord l'ancien code par FTP, puis traiter les comptes en attente, puis `DROP TABLE`.
+
+> Ordre conseillé sur base existante : 010 → 010b → 011 → (code PHP) → 012 → 013 → 014 → 015 → (code PHP du lot 2 des mails) → 016 → (code PHP de la validation par mail).
 > Sur la prod, 010 s'est arrêté sur la FK TRACE_GPS (#1452, traces orphelines) : les index
 > sont posés, la FK non. Il suffit de jouer `010b` (recensement + nettoyage + FK), pas de
 > relancer 010 (les index existent déjà).

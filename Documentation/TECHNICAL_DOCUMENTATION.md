@@ -52,7 +52,7 @@ Le système est une application web PHP/MySQL suivant une architecture MVC simpl
                      │
          ┌───────────┴──────────┐
          │   Database (MySQL)   │
-         │  - 22 tables         │
+         │  - 23 tables         │
          │  - Transactions      │
          └──────────────────────┘
 ```
@@ -193,6 +193,7 @@ VOLS_REJETES               -- Vols rejetés (audit)
 -- Tables système
 VARIABLES_CONFIG           -- Variables métier configurables
 password_resets            -- Reset mot de passe
+verifications_email        -- Jeton de confirmation du compte (une ligne par compte en attente, migration 016)
 rate_limits                -- Protection brute-force
 -- La date de dernière maj des aéroports n'est plus dans une table dédiée :
 -- elle est stockée dans VARIABLES_CONFIG (cle 'aeroports_last_admin_update').
@@ -213,7 +214,7 @@ CREATE TABLE PILOTES (
   heures_vol_total DECIMAL(10,2) DEFAULT 0,  -- Cumul heures
   salaire_cumule DECIMAL(15,2) DEFAULT 0,    -- Cumul salaires perçus
   niveau_admin TINYINT DEFAULT 0,            -- 0=pilote, 1=admin, 2=superadmin
-  actif TINYINT DEFAULT 1,                   -- Compte activé ?
+  actif TINYINT DEFAULT 1,                   -- 1 = utilisable ; 0 = en attente de confirmation du mail (ligne dans verifications_email) ou désactivé par l'admin
   date_inscription DATETIME DEFAULT CURRENT_TIMESTAMP,
   langue CHAR(2) NOT NULL DEFAULT 'fr',      -- fr|en|es : langue des mails (migration 015), suit le choix du drapeau sur le site
   mails_actifs TINYINT(1) NOT NULL DEFAULT 1, -- 0 = mails de réservation et de vol coupés (case « Mon Compte ») ; salaire et promotion partent toujours
@@ -560,8 +561,8 @@ if ($_SESSION['niveau_admin'] < 1) {
 login.php (formulaire)
     ↓ POST
     ├─ Rate limiting (5 tentatives/5 min par IP via rate_limits, compteur effacé après une connexion réussie)
-    ├─ SELECT * FROM PILOTES WHERE callsign = ? AND actif = 1
-    ├─ password_verify($input, $hash_bdd)
+    ├─ SELECT * FROM PILOTES WHERE callsign = ?   (actif <> 1 : jamais de session ; bon mot de passe + ligne dans verifications_email → « adresse pas encore confirmée » et lien de renvoi, sinon erreur générale)
+    ├─ si actif = 1 : password_verify($input, $hash_bdd)
     ├─ Si OK: Création session
     │   ├─ $_SESSION['user_id'] = $pilote['id']
     │   ├─ $_SESSION['callsign'] = $pilote['callsign']
@@ -581,6 +582,21 @@ if (password_verify($input_password, $stored_hash)) {
     // OK
 }
 ```
+
+### Confirmation de l'adresse mail à l'inscription (G-17, 22/12/2026)
+
+Un pilote qui s'inscrit (`pages/register.php`) est créé avec `PILOTES.actif = 0` : tout ce qui filtre sur `actif = 1` l'ignore (connexion, liste des pilotes `pages/pilotes.php`, saisie manuelle, salaires, rapport de grades). Deux listes de callsigns ne filtrent pas sur `actif` mais excluent les comptes qui ont une ligne dans `verifications_email` : `api/api_getCallsigns.php` et le filtre pilote de `pages/comparer_vols.php` (elles lisent la table : migration 016 jouée avant le code). Aucune session n'est ouverte. Il reçoit un mail (`mailVerificationContenu()`, langue du site à l'inscription) avec un lien `pages/verifier_email.php?token=...` valable 48 h.
+
+- **Table `verifications_email`** (migration 016) : une ligne par compte en attente (`pilote_id` unique, `token_hash` = SHA-256 du jeton, `expires_at` calculé par la base, `ON DELETE CASCADE` vers `PILOTES`). Le jeton n'est jamais stocké en clair. Un compte `actif = 0` **avec** une ligne ici est « en attente de confirmation » ; sans ligne, il est « désactivé par l'admin ».
+- **Le lien ouvre une page (GET) qui ne change rien** : c'est le bouton « Confirmer » (POST) qui passe le compte à `actif = 1`, supprime la ligne de jeton, puis envoie le mail à l'admin et le mail de bienvenue (avant : à l'inscription). Un scanner de liens ne confirme donc pas à la place du pilote. Pas de connexion automatique.
+- **Connexion** (`login.php`) : un compte en attente qui donne le bon mot de passe reçoit « adresse pas encore confirmée » + lien de renvoi ; toute autre erreur reste « Login ou mot de passe incorrect ».
+- **Renvoi** (`pages/renvoyer_verification.php`) : message identique que l'adresse ait un compte en attente ou non ; 3 demandes / 5 min par IP (action `verif_renvoi`) et 2 minutes entre deux mails pour un même compte ; le nouveau lien remplace l'ancien.
+- **Nettoyage** (`verif_nettoyer()`, à chaque inscription et renvoi, sans cron) : suppression des comptes jamais confirmés dont le lien a expiré depuis 5 jours (7 jours en tout), seulement s'ils n'ont ni vol, ni salaire, ni réservation et ne sont pas administrateurs ; un compte à la fois (une clé étrangère qui bloque l'un n'empêche pas les autres). Une adresse dont le lien est **encore valable** n'est jamais reprise (sinon un tiers pourrait supprimer le compte en attente d'un autre) : l'inscription est refusée avec « attend sa confirmation, demandez un nouveau lien ». Avec un lien expiré, la même adresse qui se réinscrit remplace son compte. L'indicatif d'un compte en attente reste retenu jusqu'à la purge à 7 jours.
+- **Piège à robots** (formulaire d'inscription) : champ caché `site_web` (rempli : même page qu'un succès, rien n'est créé) et jeton signé `t_form` (HMAC, `includes/verification_email.php`) : formulaire sans jeton, envoyé moins de 3 s après son affichage ou affiché depuis plus de 12 h : refusé. Les refus comptent dans la limite de 5 envois / heure / IP, pas dans le plafond du site.
+- **Admin** (`admin_gestion_pilotes.php`) : fiche d'un compte en attente avec « Valider sans mail » et « Renvoyer le lien » ; cocher « Actif » valide aussi le compte (la ligne de jeton est supprimée).
+- Mails par inscription : 1 à l'inscription (confirmation), puis 2 à la confirmation (admin, bienvenue). La validation à la main (bouton ou case « Actif ») n'envoie ni mail à l'admin ni mail de bienvenue. Le renvoi par l'admin n'a ni limite d'IP ni délai de 2 minutes ; si l'admin change l'adresse d'un compte en attente, un nouveau lien part vers la nouvelle adresse. Un compte désactivé par l'admin (sans ligne de jeton) n'a pas ces boutons.
+- Limites connues : la clé de signature du formulaire d'inscription dérive de `DB_PASS` et `DB_NAME` (sans risque tant que le mot de passe de la base est fort) ; le jeton du formulaire est rejouable pendant 12 h (le piège n'arrête que les robots simples, le frein réel est la limite de 5 envois par heure par IP) ; deux renvois à 2 minutes d'écart par un tiers peuvent invalider le lien que le pilote vient de recevoir (le pilote en demande un autre).
+- Logs : `scripts/logs/inscriptions.log` (inscription et confirmation avec IP, refus du piège, mails).
 
 ### Reset Mot de Passe
 
@@ -1015,7 +1031,7 @@ function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300, $
 **Usage :**
 - Connexion (`login.php`) : 5 envois / 5 min par IP, compteur effacé après une connexion réussie (`resetRateLimit`)
 - Mot de passe oublié (`pages/forgot_password.php`) : 3 demandes / 5 min par IP
-- Inscription (`pages/register.php`, 09/12/2026) : 5 envois du formulaire / heure par IP (essais ratés compris), puis 10 inscriptions réussies / heure pour tout le site (clé `'*'`, action `register_global`). Chaque inscription envoie 2 mails (admin et bienvenue) et la boîte OVH plafonne à 200 mails/heure. Refus tracés dans `scripts/logs/inscriptions.log` (« Inscription refusee : ... »).
+- Inscription (`pages/register.php`, 09/12/2026) : 5 envois du formulaire / heure par IP (essais ratés compris), puis 10 inscriptions réussies / heure pour tout le site (clé `'*'`, action `register_global`). Chaque inscription envoie 1 mail (confirmation), puis 2 à la confirmation de l'adresse (admin et bienvenue, 22/12/2026), et la boîte OVH plafonne à 200 mails/heure. Refus tracés dans `scripts/logs/inscriptions.log` (« Inscription refusee : ... »).
 
 ### Permissions Fichiers
 
@@ -1099,7 +1115,7 @@ Les lignes « Retry N/N » et « Verrou d'envoi acquis/libéré » ont été ret
 
 - Mails pour l'admin (crons, flotte, lignes, inscription) : option `habillage` de `sendSummaryMail()` (libellé du bandeau), contenu inchangé. Le corps est traité comme du **texte** (échappé, retours à la ligne gardés, repris comme version texte) ; `corpsHtml => true` seulement pour un corps construit en HTML par le code, valeurs déjà échappées (`admin_flotte.php`, `admin_lignes_regulieres.php`, récapitulatif des promotions). Ne jamais déduire le HTML de la présence d'un « < » : un nom saisi à l'inscription serait injecté.
 - Salaire (`mailSalaireContenu()`) et promotion (`mailPromotionContenu()`) : au pilote, dans sa langue (`PILOTES.langue`), toujours envoyés (même avec `mails_actifs = 0`). Fiche de paie et certificat de promotion en PDF joints ; le certificat (`includes/generer_certificat.php`, FPDF, A4 paysage) est écrit dans le dossier temporaire avec l'extension `.pdf` et supprimé après l'envoi.
-- Inscription (`pages/register.php`) : la page est rendue d'abord (`ob_start()` puis `terminerReponse()`), ensuite le mail admin et le mail de bienvenue (`mailBienvenueContenu()`, langue du site à l'inscription, enregistrée dans `PILOTES.langue`), 3 essais et 30 s d'attente au plus chacun, traces dans `scripts/logs/inscriptions.log`. Liens du mail de bienvenue : SimAddon (`VARIABLES_CONFIG.lien_acars`, le même que la page d'accueil, rendu absolu par `VA_BASE_URL` s'il est relatif), connexion, documentation du site, wiki de SimAddon.
+- Inscription (`pages/register.php`, 22/12/2026) : le mail de confirmation part avant l'affichage de la page (2 essais, 10 s au plus ; s'il échoue, la page le dit et propose le renvoi). Le mail admin et le mail de bienvenue (`mailBienvenueContenu()`, langue du site à l'inscription, enregistrée dans `PILOTES.langue`) partent après la page de confirmation (`pages/verifier_email.php`, `terminerReponse()`), 3 essais et 30 s d'attente au plus chacun, traces dans `scripts/logs/inscriptions.log`. Liens du mail de bienvenue : SimAddon (`VARIABLES_CONFIG.lien_acars`, le même que la page d'accueil, rendu absolu par `VA_BASE_URL` s'il est relatif), connexion, documentation du site, wiki de SimAddon.
 - Mot de passe oublié (`pages/forgot_password.php`) : `mailMotDePasseContenu()` dans la langue du visiteur, 2 essais et 10 s d'attente au plus (le visiteur attend) ; un échec affiche un message simple, l'erreur SMTP va dans `scripts/logs/login.log`.
 - `rejeterVol()` (ancien chemin ACARS, plus appelé) a été supprimée ; les vols rejetés passent par `rejeterVolDirect()` et les mails du lot 3.
 

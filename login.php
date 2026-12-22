@@ -3,6 +3,7 @@ session_start();
 require 'includes/db_connect.php'; // à créer: connexion à la base
 require_once 'includes/log_func.php';
 require_once 'includes/rate_limit.php';
+require_once __DIR__ . '/includes/verification_email.php';
 // G-09 sur les pages publiques (09/12/2026) : un formulaire envoyé depuis un autre site est refusé (403),
 // avant le limiteur pour ne pas user le quota du visiteur. SimAddon passe par cette page dans le navigateur.
 require_once __DIR__ . '/includes/garde_origine.php';
@@ -49,9 +50,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password = $_POST['password'] ?? '';
 
     // Prépare et execute requête
-    $stmt = $pdo->prepare('SELECT * FROM PILOTES WHERE actif=1 AND callsign = ?');
+    // Sans filtre sur actif : un compte non confirmé (G-17, 22/12/2026) qui donne le bon mot de passe reçoit
+    // un message précis ; tout autre compte inactif garde l'erreur générale.
+    $stmt = $pdo->prepare('SELECT * FROM PILOTES WHERE callsign = ?');
     $stmt->execute([$callsign]);
     $user = $stmt->fetch();
+    $nonConfirme = false;
+    if ($user && (int)$user['actif'] !== 1) {
+        if (password_verify($password, (string)$user['password'])) {
+            try {
+                $nonConfirme = verif_en_attente($pdo, $user['id']);
+            } catch (\Throwable $e) {
+                // table absente (migration 016 pas encore jouée) : compte inactif ordinaire
+            }
+        }
+        $user = null;
+    }
 
     if ($user && password_verify($password, $user['password'])) {
         // Auth OK - Réinitialiser le rate limit
@@ -124,6 +138,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: index.php');
         }
         exit;
+    } elseif ($nonConfirme) {
+        $error = t('login_error_unconfirmed');
+        $erreurLienRenvoi = true;
     } else {
         $error = t('login_error_credentials');
     }
@@ -140,7 +157,7 @@ include 'includes/header.php';
 <main>
     <div class="login-container">
         <h2 class="text-center"><?= t('login_title') ?></h2>
-        <?php if (!empty($error)) echo "<p class='flash-error' style='text-align:center;margin-bottom:1em;'>" . htmlspecialchars($error) . "</p>"; ?>
+        <?php if (!empty($error)) echo "<p class='flash-error text-center'>" . htmlspecialchars($error) . (!empty($erreurLienRenvoi) ? " <a href='/pages/renvoyer_verification.php'>" . htmlspecialchars(t('register_resend_link')) . "</a>" : '') . "</p>"; ?>
         <form method="post" action="login.php" class="form-column">
             <label class="login-label"><?= t('login_label_callsign') ?><br>
                 <input type="text" name="callsign" required class="form-input">

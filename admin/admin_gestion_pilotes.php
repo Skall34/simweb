@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../includes/require_admin.php';
 require_once __DIR__ . '/../lang.php';
 require_once __DIR__ . '/../includes/nom_pilote.php';
+require_once __DIR__ . '/../includes/verification_email.php';
+require_once __DIR__ . '/../includes/mail_utils.php';
 
 // Récupère tous les callsigns
 $stmt = $pdo->query('SELECT id, callsign FROM PILOTES ORDER BY callsign');
@@ -41,6 +43,34 @@ $cibleProtegee = $info && !$moiSuperAdmin && in_array((string)$info['callsign'],
 
 // Mise à jour des infos
 $message = '';
+$messageSucces = null; // null : succès deviné par le mot-clé du message (anciens messages) ; true/false : imposé
+
+// Compte en attente de la confirmation de son adresse (G-17, 22/12/2026) : valider à la main, ou renvoyer le lien
+// (utile si le mail n'arrive pas : quota de mails du serveur). Un compte déjà actif ou désactivé par l'admin n'est pas concerné.
+if ($info && (isset($_POST['valider_mail']) || isset($_POST['renvoyer_mail']))) {
+    if (isset($_POST['valider_mail'])) {
+        if (verif_valider_manuellement($pdo, $selected_id)) {
+            logMsg("Compte valide sans mail par l'admin {$callsign} - callsign: {$info['callsign']}", __DIR__ . '/../scripts/logs/inscriptions.log');
+            $message = t('admin_pilots_mail_validated');
+            $messageSucces = true;
+            $stmtI = $pdo->prepare('SELECT * FROM PILOTES WHERE id = ?');
+            $stmtI->execute([$selected_id]);
+            $info = $stmtI->fetch(PDO::FETCH_ASSOC);
+        } else {
+            $message = t('admin_pilots_mail_not_pending');
+            $messageSucces = false;
+        }
+    } elseif (verif_en_attente($pdo, $selected_id)) {
+        $jetonRenvoi = verif_creer_jeton($pdo, $selected_id);
+        $okRenvoi = verif_envoyer_mail($jetonRenvoi, $info);
+        logMsg("Lien de confirmation renvoye par l'admin {$callsign} - callsign: {$info['callsign']}", __DIR__ . '/../scripts/logs/inscriptions.log');
+        $message = $okRenvoi ? t('admin_pilots_mail_resent') : t('admin_pilots_mail_resend_failed');
+        $messageSucces = $okRenvoi;
+    } else {
+        $message = t('admin_pilots_mail_not_pending');
+        $messageSucces = false;
+    }
+}
 if (isset($_POST['update']) && $info) {
     // champ_texte() : un champ envoyé en tableau devient '' (plus d'erreur PHP), 09/12/2026
     $prenom = champ_texte($_POST['prenom'] ?? '');
@@ -61,6 +91,16 @@ if (isset($_POST['update']) && $info) {
         // rien n'est enregistré, le formulaire du pilote reste ouvert
         $message = t('admin_pilots_error_name_invalid', ['max' => NOM_PILOTE_LONGUEUR_MAX]);
     } elseif ($stmt->execute([$prenom, $nom, $email, $admin, $actif, $grade_id, $selected_id])) {
+        // Case « Actif » cochée sur un compte en attente de confirmation : c'est une validation à la main, le jeton ne sert plus
+        if ($actif === 1) {
+            $pdo->prepare('DELETE FROM verifications_email WHERE pilote_id = ?')->execute([$selected_id]);
+        } elseif ((int)$info['actif'] === 0 && $email !== (string)$info['email'] && verif_en_attente($pdo, $selected_id)) {
+            // Adresse corrigée sur un compte en attente : l'ancien lien (parti vers l'ancienne adresse) ne doit plus servir,
+            // un nouveau part vers la nouvelle adresse
+            $nouveau = verif_creer_jeton($pdo, $selected_id);
+            verif_envoyer_mail($nouveau, ['callsign' => $info['callsign'], 'prenom' => $prenom, 'email' => $email, 'langue' => $info['langue'] ?? 'fr']);
+            logMsg("Adresse corrigee par l'admin {$callsign} sur un compte en attente, nouveau lien envoye - callsign: {$info['callsign']}", __DIR__ . '/../scripts/logs/inscriptions.log');
+        }
         $message = t('admin_pilots_success_update');
         // Réinitialise la sélection du pilote
         $selected_id = null;
@@ -76,7 +116,7 @@ include __DIR__ . '/../includes/menu_logged.php';
 <main>
     <h2><?= t('admin_pilots_title') ?></h2>
     <?php if ($message): ?>
-        <div class="<?= strpos($message,t('admin_pilots_success_keyword'))!==false?'admin-pilots-message-success':'admin-pilots-message-error' ?>">
+        <div class="<?= ($messageSucces ?? (strpos($message,t('admin_pilots_success_keyword'))!==false))?'admin-pilots-message-success':'admin-pilots-message-error' ?>">
             <?= htmlspecialchars($message) ?>
         </div>
     <?php endif; ?>
@@ -91,6 +131,16 @@ include __DIR__ . '/../includes/menu_logged.php';
     </form>
 
     <?php if ($info): ?>
+    <?php if ((int)$info['actif'] === 0 && verif_en_attente($pdo, $info['id'])): ?>
+    <form method="post" class="form-pilote">
+        <input type="hidden" name="pilote_id" value="<?= $info['id'] ?>">
+        <p class="admin-pilots-mail-attente"><?= t('admin_pilots_mail_pending') ?></p>
+        <div class="form-row form-actions">
+            <button type="submit" name="valider_mail" class="btn"><?= t('admin_pilots_btn_validate_mail') ?></button>
+            <button type="submit" name="renvoyer_mail" class="btn btn-reset"><?= t('admin_pilots_btn_resend_mail') ?></button>
+        </div>
+    </form>
+    <?php endif; ?>
     <form method="post" class="form-pilote">
         <input type="hidden" name="pilote_id" value="<?= $info['id'] ?>">
         <div class="form-row">

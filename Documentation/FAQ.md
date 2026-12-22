@@ -78,7 +78,7 @@ Le nom s'affichera automatiquement partout sur le site !
 
 ### Q: Comment créer un compte administrateur ?
 **R:** 
-1. Inscrivez-vous normalement sur le site
+1. Inscrivez-vous normalement sur le site et confirmez votre adresse par le lien reçu par mail (sans mail : un admin peut valider le compte, Admin → Gestion des Pilotes → « Valider sans mail »)
 2. Dans la base de données, exécutez :
    ```sql
    UPDATE PILOTES SET is_admin = 1 WHERE callsign = 'VOTRE_CALLSIGN';

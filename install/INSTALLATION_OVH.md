@@ -91,7 +91,7 @@ Via **FTP** (FileZilla, WinSCP, etc.) ou via le **gestionnaire de fichiers OVH**
    - Code ICAO (3-4 lettres)
    - Email de contact
    - URL de votre site (ex: `http://votre-domaine.com`)
-   - SMTP (optionnel, vous pouvez le configurer plus tard)
+   - SMTP (optionnel, vous pouvez le configurer plus tard ; sans SMTP, les nouveaux pilotes doivent être validés à la main : Admin → Gestion des pilotes → « Valider sans mail »)
 
 5. **Étape 4 - Installation** :
    - Vérifiez le récapitulatif
@@ -115,7 +115,7 @@ Via **FTP** (FileZilla, WinSCP, etc.) ou via le **gestionnaire de fichiers OVH**
 
 3. **IMMÉDIATEMENT après** :
    - Changez le mot de passe (Menu → Mon Compte)
-   - Créez votre propre compte admin
+   - Créez votre propre compte admin : inscrivez-vous, confirmez l'adresse par le lien reçu par mail (sans SMTP : connectez-vous en ADM0001, ouvrez la fiche du nouveau pilote et cliquez sur « Valider sans mail »), puis passez-le en Admin
    - Supprimez le compte ADM0001 (pour la sécurité)
 
 ---

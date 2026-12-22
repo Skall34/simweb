@@ -371,6 +371,8 @@ CREATE TABLE IF NOT EXISTS `password_resets` (
 -- Structure de la table `PILOTES`
 --
 
+-- Table enfant de PILOTES (migration 016) : supprimée avant, sinon la clé étrangère bloque le DROP de PILOTES
+DROP TABLE IF EXISTS `verifications_email`;
 DROP TABLE IF EXISTS `PILOTES`;
 CREATE TABLE IF NOT EXISTS `PILOTES` (
   `id` int NOT NULL AUTO_INCREMENT,
@@ -390,6 +392,23 @@ CREATE TABLE IF NOT EXISTS `PILOTES` (
   UNIQUE KEY `email` (`email`),
   UNIQUE KEY `uq_callsign` (`callsign`)
 ) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Structure de la table `verifications_email` (migration 016 : validation du compte par mail)
+--
+
+CREATE TABLE IF NOT EXISTS `verifications_email` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `pilote_id` int NOT NULL,
+  `token_hash` char(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'SHA-256 du jeton envoye par mail',
+  `expires_at` datetime NOT NULL COMMENT 'creation + 48 h (heure de la base)',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_verif_pilote` (`pilote_id`),
+  UNIQUE KEY `uq_verif_token` (`token_hash`),
+  KEY `idx_verif_expires` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 
@@ -561,6 +580,12 @@ ALTER TABLE `SALAIRES`
 --
 ALTER TABLE `simaddon_tokens`
   ADD CONSTRAINT `fk_simaddon_user` FOREIGN KEY (`user_id`) REFERENCES `PILOTES` (`id`) ON DELETE CASCADE;
+
+--
+-- Contraintes pour la table `verifications_email`
+--
+ALTER TABLE `verifications_email`
+  ADD CONSTRAINT `fk_verif_pilote` FOREIGN KEY (`pilote_id`) REFERENCES `PILOTES` (`id`) ON DELETE CASCADE;
 
 --
 -- Contraintes pour la table `TRACE_GPS`

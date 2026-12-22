@@ -44,7 +44,7 @@ if (!isset($sortOptions[$f['sort']])) {
     $f['sort'] = 'recent';
 }
 
-$pilotsList = $pdo->query("SELECT callsign FROM PILOTES ORDER BY callsign ASC")->fetchAll(PDO::FETCH_COLUMN);
+$pilotsList = $pdo->query("SELECT callsign FROM PILOTES p WHERE NOT EXISTS (SELECT 1 FROM verifications_email v WHERE v.pilote_id = p.id AND p.actif = 0) ORDER BY callsign ASC")->fetchAll(PDO::FETCH_COLUMN);
 $missionsList = $pdo->query("SELECT DISTINCT libelle FROM MISSIONS WHERE libelle IS NOT NULL AND libelle <> '' ORDER BY libelle ASC")->fetchAll(PDO::FETCH_COLUMN);
 $fleetTypeList = $pdo->query("SELECT DISTINCT fleet_type FROM FLEET_TYPE ORDER BY fleet_type ASC")->fetchAll(PDO::FETCH_COLUMN);
 

@@ -62,7 +62,9 @@ Bienvenue dans votre compagnie aérienne virtuelle ! Ce système vous permet de 
 
 4. **Valider :** Cliquez "S'inscrire"
 
-5. **Attendre activation :** Un administrateur doit activer votre compte. Vous recevrez un email de confirmation.
+5. **Confirmer votre adresse :** un email de confirmation vous est envoyé (pensez aux courriers indésirables). Cliquez sur le lien, puis sur le bouton « Confirmer mon adresse » : votre compte est alors actif. Le lien est valable 48 heures. Passé ce délai, ou si le mail n'arrive pas, essayez de vous connecter avec votre indicatif et votre mot de passe : le message d'erreur propose « Recevoir un nouveau lien » (le lien précédent cesse alors de fonctionner). Un compte jamais confirmé est supprimé au plus tôt 7 jours après l'inscription.
+
+   > Depuis SimAddon : une fois l'adresse confirmée, relancez la connexion depuis SimAddon (le lien du mail ouvre le site, pas SimAddon).
 
 ### Première Connexion
 
@@ -574,6 +576,8 @@ Quand vous atterrissez et **arrêtez les moteurs** :
 **Désactiver :** Pilote ne peut plus se connecter (suspension)  
 **Supprimer :** Supprime définitivement le compte ⚠️
 
+**Compte en attente de confirmation** (inscription récente, adresse pas encore confirmée) : la fiche du pilote affiche un encadré avec deux boutons. « Valider sans mail » active le compte tout de suite (aucun mail d'alerte admin ni de bienvenue n'est alors envoyé). « Renvoyer le lien » envoie un nouveau lien de confirmation (le précédent cesse de fonctionner). Cocher « Actif » puis Enregistrer valide aussi le compte. Un compte désactivé par un admin n'a pas ces boutons.
+
 #### Promouvoir en Admin
 
 **Niveaux admin :**
@@ -1064,7 +1068,7 @@ R : Non, le callsign est votre identifiant unique permanent. Contactez un admin 
 
 **Q : Mon compte est inactif, pourquoi ?**
 
-R : Les nouveaux comptes doivent être activés par un admin. Soyez patient ou contactez-les.
+R : Après l'inscription, le compte reste inactif tant que vous n'avez pas cliqué sur le lien reçu par mail (puis sur « Confirmer mon adresse »). Mail absent : regardez les courriers indésirables, puis demandez un nouveau lien (message d'erreur de la page de connexion). Si le mail n'arrive toujours pas, contactez un admin : il peut valider le compte à la main. Un compte désactivé par un admin ne se réactive pas tout seul.
 
 ### Vols & SimAddon
 
@@ -1284,7 +1288,7 @@ R : Généralement non (risque de triche). Contactez admin pour cas exceptionnel
 3. Promotion Super Admin si réussite
 
 **Responsabilités :**
-- Activer nouveaux pilotes
+- Valider à la main les comptes dont le mail de confirmation n'arrive pas
 - Gérer flotte (achats, ventes, maintenance)
 - Créer missions/lignes
 - Répondre questions pilotes

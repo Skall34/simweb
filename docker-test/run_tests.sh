@@ -49,9 +49,19 @@ echo "== 1. Préparation des données de test =="
 if [ "$(docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='PILOTES' AND COLUMN_NAME='langue'")" = "0" ]; then
   docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/015_pilotes_langue_mails.sql && echo "   migration 015 appliquée"
 fi
+# Migration 016 (table verifications_email, validation du compte par mail, 22/12/2026)
+if [ "$(docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='VA_Database' AND TABLE_NAME='verifications_email'")" = "0" ]; then
+  docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database < ../install/sql_database/migrations/016_verifications_email.sql && echo "   migration 016 appliquée"
+fi
 { echo "SET FOREIGN_KEY_CHECKS=0;"; cat seed-test.sql; echo "SET FOREIGN_KEY_CHECKS=1;"; } | docker exec -i simweb-db-test mariadb -uroot -prootpw VA_Database
 HASH=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
 sq "UPDATE PILOTES SET password='$HASH' WHERE callsign='TEST01'"
+# Validation du compte par mail (22/12/2026) : le formulaire d'inscription porte un jeton signé, refusé s'il a moins de 3 s.
+# Un seul jeton pour toute la batterie (valable 12 h), pris ici puis 3 s d'attente ; chaque POST d'inscription l'envoie (t_form).
+# Jetons de confirmation orphelins (les tests suppriment des pilotes avec FOREIGN_KEY_CHECKS=0, sans cascade)
+sq "DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+regtok(){ curl -s "$BASE/pages/register.php?lang=fr" | grep -o 'name="t_form" value="[^"]*"' | sed 's/.*value="//; s/"$//'; }
+REGTOK=$(regtok); sleep 3
 sq "UPDATE MISSIONS SET types_autorises='Liner' WHERE libelle='Op Liner'"
 sq "UPDATE MISSIONS SET types_autorises='Monomoteur,Bimoteur' WHERE libelle='Taxi'"
 sq "UPDATE MISSIONS SET est_controle=1, types_autorises='*' WHERE libelle='Mission De Contrôle'"
@@ -822,7 +832,7 @@ check_in "K18 réinitialisation acceptée" "Votre mot de passe a bien été réi
 check_eq "K18b G-13 : jetons révoqués après réinitialisation" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW2")"
 check_eq "K18c lien de réinitialisation consommé" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE token='reset-test-pw2'")"
 # G-15 : inscription
-r=$(curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=Ins" --data-urlencode "nom=Cription" --data-urlencode "email=reg@example.invalid" --data-urlencode "motdepasse=court" --data-urlencode "motdepasse2=court" --data-urlencode "callsign=")
+r=$(curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "prenom=Ins" --data-urlencode "nom=Cription" --data-urlencode "email=reg@example.invalid" --data-urlencode "motdepasse=court" --data-urlencode "motdepasse2=court" --data-urlencode "callsign=")
 check_in "K19 inscription : mot de passe court refusé" "au moins 8 caractères" "$r"
 check_eq "K19b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='reg@example.invalid'")"
 # Doc du calcul : la page affichait des clés brutes
@@ -1791,14 +1801,23 @@ check_in "PR7b récapitulatif : contenu inchangé" "TEST29" "$(adm29 "$RP29" htm
 r=$(php29 'require "/var/www/html/includes/generer_certificat.php"; $p = genererCertificatPromotionPDF(["prenom"=>"Zoé","nom"=>"Test","callsign"=>"TEST29","grade"=>"Ascenso","heures"=>3,"date"=>0], "es"); echo substr(file_get_contents($p),0,4), filesize($p) > 1000 ? " ok" : " vide"; unlink($p);')
 check_eq "PR8 certificat en espagnol généré (PDF non vide)" "%PDF ok" "$r"
 
-# --- inscription : page rendue, puis mail admin habillé et mail de bienvenue dans la langue du site
+# --- inscription : mail de confirmation à l'inscription ; mail admin habillé et mail de bienvenue seulement après le clic (G-17, 22/12/2026)
 rm -f _mail_lot4/*.eml; marque29 $LI29
-r=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 15 -X POST "$BASE/pages/register.php?lang=en" --data-urlencode "callsign=SKY9929" --data-urlencode "prenom=Ana" --data-urlencode "nom=Bienvenue" \
+r=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 15 -X POST "$BASE/pages/register.php?lang=en" --data-urlencode "t_form=$REGTOK" --data-urlencode "callsign=SKY9929" --data-urlencode "prenom=Ana" --data-urlencode "nom=Bienvenue" \
   --data-urlencode "email=bienvenue29@localhost.local" --data-urlencode "motdepasse=motdepasse29" --data-urlencode "motdepasse2=motdepasse29")
 check_eq "IN1 inscription : page 200" "200" "${r%% *}"
-attendre29 $LI29 "SUCCESS: Mail de bienvenue envoye - callsign: SKY9929 - langue: en"; check_eq "IN2 mail de bienvenue envoyé, tracé" "0" "$?"
+attendre29 $LI29 "SUCCESS: Mail de confirmation envoye - callsign: SKY9929"; check_eq "IN2 mail de confirmation envoyé, tracé" "0" "$?"
 check_eq "IN3 langue du site enregistrée pour le pilote" "en" "$(sq "SELECT langue FROM PILOTES WHERE callsign='SKY9929'")"
-check_eq "IN4 objet en anglais" "Welcome to $VA29, SKY9929" "$(ml29 bienvenue29 sujet)"
+check_eq "IN3b compte inactif tant que l'adresse n'est pas confirmée" "0" "$(sq "SELECT actif FROM PILOTES WHERE callsign='SKY9929'")"
+check_eq "IN3c ni mail admin ni mail de bienvenue avant la confirmation" "" "$(adm29 "Nouvelle inscription pilote" html)"
+check_eq "IN4 objet de la confirmation en anglais" "$VA29 · Confirm your email address" "$(ml29 bienvenue29 sujet)"
+LIEN29=$(ml29 bienvenue29 texte | grep -o 'http[^ ]*verifier_email.php?token=[0-9a-f]*' | head -1)
+check_in "IN4b lien de confirmation dans le mail" "/pages/verifier_email.php?token=" "$LIEN29"
+rm -f _mail_lot4/*.eml; marque29 $LI29
+curl -s -o /dev/null -X POST "$BASE/pages/verifier_email.php?lang=en" --data-urlencode "token=${LIEN29##*token=}"
+attendre29 $LI29 "SUCCESS: Mail de bienvenue envoye - callsign: SKY9929 - langue: en"; check_eq "IN2b après le clic : mail de bienvenue envoyé, tracé" "0" "$?"
+check_eq "IN2c après le clic : compte actif" "1" "$(sq "SELECT actif FROM PILOTES WHERE callsign='SKY9929'")"
+check_eq "IN4c objet de bienvenue en anglais" "Welcome to $VA29, SKY9929" "$(ml29 bienvenue29 sujet)"
 H=$(ml29 bienvenue29 html)
 LA29=$(sq "SELECT valeur FROM VARIABLES_CONFIG WHERE nom='lien_acars'")
 case "$LA29" in http*) ;; *) LA29="http://localhost:8080/$LA29" ;; esac
@@ -1806,7 +1825,8 @@ check_in "IN5 étape 1 : lien de SimAddon (le même que la page d'accueil)" "hre
 check_in "IN5b étape 2 : connexion au site" 'href="http://localhost:8080/login.php"' "$H"
 check_in "IN5c étape 3 : documentation du site" 'href="http://localhost:8080/pages/documentation.php"' "$H"
 check_in "IN5d étape 3 : wiki de SimAddon" 'href="https://github.com/Skall34/SimAddon/wiki"' "$H"
-check_in "IN6 mail admin habillé, contenu inchangé" "Callsign : SKY9929" "$(adm29 "Nouvelle inscription pilote" html)"
+for i in $(seq 1 10); do [ -n "$(adm29 "Nouvelle inscription pilote" html)" ] && break; sleep 0.5; done
+check_in "IN6 mail admin habillé, contenu inchangé (envoyé après la confirmation)" "Callsign : SKY9929" "$(adm29 "Nouvelle inscription pilote" html)"
 check_in "IN6b bandeau NOUVEAU PILOTE" "NOUVEAU PILOTE" "$(adm29 "Nouvelle inscription pilote" html)"
 
 # --- mot de passe oublié : mail dans la langue du visiteur ; en cas d'échec, aucune erreur SMTP à l'écran
@@ -1832,7 +1852,7 @@ sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES
 echo "== 30. Inscriptions limitées : 5 envois par heure et par IP, 10 inscriptions par heure pour le site (09/12/2026) =="
 LI30=../scripts/logs/inscriptions.log
 # ins30 <email> <mot de passe> [langue] : envoie le formulaire d'inscription, rend la page
-ins30(){ curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=${3:-fr}" --data-urlencode "callsign=" --data-urlencode "prenom=Lim" --data-urlencode "nom=Trente" \
+ins30(){ curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=${3:-fr}" --data-urlencode "t_form=$REGTOK" --data-urlencode "callsign=" --data-urlencode "prenom=Lim" --data-urlencode "nom=Trente" \
   --data-urlencode "email=$1" --data-urlencode "motdepasse=$2" --data-urlencode "motdepasse2=$2"; }
 sq "DELETE FROM rate_limits WHERE action IN ('register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'lim30%@example.invalid'"
 # --- par IP : 5 envois ratés, le 6e (valide) est refusé sans créer de compte
@@ -1855,7 +1875,7 @@ check_in "RL3d formulaire invalide : erreur du formulaire, pas le plafond" "au m
 # --- une heure plus tard : les deux compteurs repartent, l'inscription passe
 sq "UPDATE rate_limits SET first_attempt = NOW() - INTERVAL 61 MINUTE WHERE action IN ('register','register_global')"
 r=$(ins30 "lim30d@example.invalid" "motdepasse30")
-check_in "RL4 une heure plus tard : inscription acceptée" "Inscription enregistrée avec succès !" "$r"
+check_in "RL4 une heure plus tard : inscription acceptée" "Inscription enregistrée !" "$r"
 check_eq "RL4b compte créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='lim30d@example.invalid'")"
 check_eq "RL4c plafond du site : 1 inscription comptée" "1" "$(sq "SELECT attempts FROM rate_limits WHERE ip='*' AND action='register_global'")"
 sq "DELETE FROM rate_limits WHERE action IN ('register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'lim30%@example.invalid'"
@@ -1893,12 +1913,12 @@ for i in 1 2; do r=$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" -
 check_eq "RP3c compteur forgot_password = 2" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='forgot_password'")"
 # W5 : callsign pris refusé, puis corrigé
 sq "INSERT INTO PILOTES (callsign,password,prenom,nom,email,admin,grade_id,revenus,actif) VALUES ('SKY9931','x','Pris','Trente1','rl31pris@example.invalid',0,1,0,1)"
-r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "callsign=SKY9931" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
+r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "callsign=SKY9931" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
 check_in "RP4a callsign pris : refusé" "déjà" "$r"
-not_in "RP4a2 pas de succès" "Inscription enregistrée avec succès" "$r"
+not_in "RP4a2 pas de succès" "Inscription enregistrée !" "$r"
 check_eq "RP4a3 refus du callsign : plafond du site non compté" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='register_global'")"
-r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "callsign=" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
-check_in "RP4b formulaire corrigé : inscription acceptée" "Inscription enregistrée avec succès" "$r"
+r=$(curl -s --max-time 15 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "callsign=" --data-urlencode "prenom=Rl" --data-urlencode "nom=Trente1" --data-urlencode "email=rl31ok@example.invalid" --data-urlencode "motdepasse=motdepasse31" --data-urlencode "motdepasse2=motdepasse31")
+check_in "RP4b formulaire corrigé : inscription acceptée" "Inscription enregistrée !" "$r"
 check_eq "RP4c compte créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='rl31ok@example.invalid'")"
 check_eq "RP4d compteur register (IP) : 2 envois (refusé + réussi)" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='register' AND ip<>'*'")"
 check_eq "RP4e compteur register_global : 1 inscription" "1" "$(sq "SELECT attempts FROM rate_limits WHERE action='register_global' AND ip='*'")"
@@ -2121,7 +2141,7 @@ LOGGA=$(docker exec simweb-web-test sh -c "tail -n 2 /var/www/html/scripts/logs/
 not_in "GA1d ni chemin ni paramètres du Referer dans le log" "mdp=secret" "$LOGGA"
 check_eq "GA1e deux refus = deux lignes (pas de ligne injectée)" "$((NLGA + 2))" "$(docker exec simweb-web-test sh -c "wc -l < /var/www/html/scripts/logs/garde_origine.log")"
 check_eq "GA1f aucune ligne ne commence par le texte injecté" "0" "$(docker exec simweb-web-test sh -c "grep -c '^FAUX' /var/www/html/scripts/logs/garde_origine.log")"
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "Referer: https://evil.example/page" -X POST "$BASE/pages/register.php" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Referer: https://evil.example/page" -X POST "$BASE/pages/register.php" --data-urlencode "t_form=$REGTOK" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
 check_eq "GA2 inscription depuis un autre site : 403" "403" "$code"
 check_eq "GA2b aucun pilote créé" "$NP37" "$(sq "SELECT COUNT(*) FROM PILOTES")"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: null" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=ga37b@example.invalid")
@@ -2139,7 +2159,7 @@ loc=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-ur
 check_eq "GA5 sans Origin ni Referer (navigateur ancien) : connexion acceptée" "302" "$loc"
 r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu37@example.invalid")
 check_in "GA6 mot de passe oublié depuis le site : traité (message neutre)" "Si un compte existe" "$r"
-r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
+r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
 check_eq "GA7 inscription depuis le site : pilote créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ga37@example.invalid'")"
 sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM password_resets WHERE email='ga37b@example.invalid'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
 rm -f "$CJ37"
@@ -2148,18 +2168,18 @@ echo "== 38. Prénom et nom des pilotes : 50 caractères au plus, une seule lign
 sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global'); DELETE FROM PILOTES WHERE callsign IN ('SKY9938','SKY9939') OR email LIKE 'np38%@example.invalid'"
 sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9938',1,'$HASH','Admin','Trente','np38a@example.invalid',1,1),('SKY9939',1,'$HASH','Cible','Trente','np38c@example.invalid',0,1)"
 L51=$(printf 'a%.0s' $(seq 1 51))
-reg38(){ curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "prenom=$1" --data-urlencode "nom=$2" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse38!" --data-urlencode "motdepasse2=Motdepasse38!"; }
+reg38(){ curl -s -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "prenom=$1" --data-urlencode "nom=$2" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse38!" --data-urlencode "motdepasse2=Motdepasse38!"; }
 r=$(reg38 "$L51" "Dupont" np38a1@example.invalid)
 check_in "NP1 inscription : prénom de 51 caractères refusé" "Le prénom et le nom font au plus 50 caractères" "$r"
 check_eq "NP1b aucun pilote créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='np38a1@example.invalid'")"
 r=$(reg38 "Jean" "$(printf 'Dupont\nBcc: x@example.invalid')" np38a2@example.invalid)
 check_in "NP2 inscription : nom sur deux lignes refusé" "sur une seule ligne" "$r"
 check_eq "NP2b aucun pilote créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='np38a2@example.invalid'")"
-r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/pages/register.php?lang=fr" --data "prenom[]=x" --data "nom=Dupont" --data "email=np38a3@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!")
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data "prenom[]=x" --data "nom=Dupont" --data "email=np38a3@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!")
 check_in "NP3 inscription : prénom envoyé en tableau, page affichée" "HTTP200" "$r"; not_in "NP3b pas d'erreur PHP" "Uncaught" "$r"
 sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
 # é déjà encodé (%C3%A9) : curl sous Windows transmet mal un argument accentué
-curl -s -o /dev/null -X POST "$BASE/pages/register.php?lang=fr" --data "prenom=$(printf '%%C3%%A9%.0s' $(seq 1 50))" --data "nom=Dupont" --data "email=np38a4@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!"
+curl -s -o /dev/null -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data "prenom=$(printf '%%C3%%A9%.0s' $(seq 1 50))" --data "nom=Dupont" --data "email=np38a4@example.invalid" --data "motdepasse=Motdepasse38!" --data "motdepasse2=Motdepasse38!"
 check_eq "NP4 inscription : 50 lettres accentuées acceptées (caractères, pas octets)" "50 $(printf 'C3A9%.0s' $(seq 1 50))" "$(sq "SELECT CONCAT(CHAR_LENGTH(prenom),' ',HEX(prenom)) FROM PILOTES WHERE email='np38a4@example.invalid'")"
 CJ38=$(mktemp)
 curl -s -c "$CJ38" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9938" --data-urlencode "password=testpw"
@@ -2441,6 +2461,321 @@ for pg44 in flights tableau_vols; do
 done
 rm -f "$CJ44"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pirep_maintenance='FD44'"
+
+echo "== 45. Validation du compte par mail : compte inactif jusqu'au clic, lien de 48 h, renvoi, nettoyage, admin (G-17, 22/12/2026) =="
+LI45=../scripts/logs/inscriptions.log
+VA45=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo VA_NAME;')
+docker rm -f simweb-smtp-verif >/dev/null 2>&1; rm -rf _mail_verif; mkdir -p _mail_verif; chmod 777 _mail_verif 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-verif --network container:simweb-web-test \
+  -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_verif:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-verif python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+ml45(){ [ -s "_mail_verif/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_verif/rcpt_$1.eml" "$2" 2>&1 | tr -d '\r'; }
+jeton45(){ ml45 "$1" texte | grep -o '[0-9a-f]\{64\}' | head -1; }
+php45(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/includes/verification_email.php"; '"$1" 2>&1; }
+CJ45=$(mktemp)
+# reg45 <callsign> <prénom> <nom> <email> [piège] [jeton du formulaire] [langue] : formulaire d'inscription ; compteurs de limite remis à zéro avant
+reg45(){ sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
+  curl -s --max-time 20 -b "$CJ45" -c "$CJ45" -X POST "$BASE/pages/register.php?lang=${7:-fr}" --data-urlencode "t_form=${6-$REGTOK}" --data-urlencode "ref_interne=${5:-}" --data-urlencode "callsign=$1" \
+    --data-urlencode "prenom=$2" --data-urlencode "nom=$3" --data-urlencode "email=$4" --data-urlencode "motdepasse=${PW45:-Motdepasse45!}" --data-urlencode "motdepasse2=${PW45:-Motdepasse45!}"; }
+conf45(){ curl -s --max-time 20 -X POST "$BASE/pages/verifier_email.php?lang=fr" --data-urlencode "token=$1"; }
+lg45(){ sq "DELETE FROM rate_limits WHERE action='login'"; curl -s -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=$1" --data-urlencode "password=$2"; }
+rn45(){ curl -s -X POST "$BASE/pages/renvoyer_verification.php?lang=fr" --data-urlencode "email=$1"; }
+mk45(){ wc -l < "$LI45" > _mk45 2>/dev/null || echo 0 > _mk45; }
+att45(){ local mk; mk=$(cat _mk45 2>/dev/null || echo 0); for i in $(seq 1 20); do tail -n +$((mk+1)) "$LI45" 2>/dev/null | grep -qF -- "$1" && return 0; sleep 0.5; done; return 1; }
+pid45(){ sq "SELECT id FROM PILOTES WHERE callsign='$1'"; }
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','login'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+
+# --- jeton signé du formulaire (PHP direct)
+r=$(php45 '$t = inscription_jeton_creer(time() - 5); [$a, $b] = explode(".", $t);
+echo inscription_jeton_controler($t), " ", inscription_jeton_controler(inscription_jeton_creer(time())), " ", inscription_jeton_controler(inscription_jeton_creer(time() - 50000)), " ",
+ inscription_jeton_controler("1.abc"), " ", inscription_jeton_controler(null), " ", inscription_jeton_controler($t . "0"), " ",
+ inscription_jeton_controler(($a - 1000) . "." . $b), " ", inscription_jeton_controler(inscription_jeton_creer(time() + 100));')
+check_eq "VE1 jeton du formulaire : ok / trop vite / expiré / invalides (absent, altéré, heure changée) / futur" "ok trop_vite expire invalide invalide invalide invalide trop_vite" "$r"
+
+# --- formulaire refusé : sans jeton, piège rempli, envoi trop rapide
+r=$(reg45 SKY9451 Ana Quarante ve45a@example.invalid "" "")
+check_in "VE2 sans jeton de formulaire : refusé" "pas pu être validé" "$r"
+check_eq "VE2b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ve45a@example.invalid'")"
+rm -f _mail_verif/*.eml
+r=$(reg45 "" Rob Ot ve45b@example.invalid "http://spam.example")
+check_in "VE3 champ piège rempli : même page qu'un succès" "Inscription enregistrée !" "$r"
+check_eq "VE3b ... mais aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ve45b@example.invalid'")"
+check_eq "VE3c ... et aucun mail envoyé" "non" "$([ -s _mail_verif/rcpt_ve45b.eml ] && echo oui || echo non)"
+check_in "VE3d robot tracé avec l'IP" "Inscription refusee : champ piege rempli (robot probable) - ip=" "$(tail -n 5 $LI45)"
+TF45=$(regtok)
+r=$(reg45 SKY9451 Ana Quarante ve45a@example.invalid "" "$TF45")
+check_in "VE4 formulaire envoyé tout de suite : refusé" "pas pu être validé" "$r"
+check_eq "VE4b aucun compte créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ve45a@example.invalid'")"
+check_in "VE4c refus tracé" "Inscription refusee : formulaire trop_vite" "$(tail -n 5 $LI45)"
+
+# --- inscription valable : compte inactif, jeton en base (empreinte seulement), mail de confirmation
+r=$(reg45 SKY9451 Ana Quarante ve45a@example.invalid)
+check_in "VE5 inscription : message avec l'indicatif et « regardez vos mails »" "SKY9451" "$r"
+check_in "VE5b message de confirmation par mail" "mail de confirmation" "$r"
+check_eq "VE5c compte créé inactif" "0" "$(sq "SELECT actif FROM PILOTES WHERE callsign='SKY9451'")"
+check_eq "VE5d une ligne de jeton, valable 47 à 48 h" "1 1" "$(sq "SELECT COUNT(*), TIMESTAMPDIFF(HOUR,NOW(),MAX(expires_at)) BETWEEN 47 AND 48 FROM verifications_email WHERE pilote_id=$(pid45 SKY9451)" | tr '\t' ' ')"
+check_eq "VE5e mail de confirmation reçu en français" "$VA45 · Confirmez votre adresse" "$(ml45 ve45a sujet)"
+J45A=$(jeton45 ve45a)
+check_in "VE5f lien du bouton vers la page de confirmation" "/pages/verifier_email.php?token=$J45A" "$(ml45 ve45a html)"
+check_eq "VE5g jeton jamais stocké en clair, seule l'empreinte SHA-256" "0 1" "$(sq "SELECT SUM(token_hash='$J45A'), SUM(token_hash=SHA2('$J45A',256)) FROM verifications_email" | tr '\t' ' ')"
+check_in "VE5h inscription tracée avec l'IP" "Inscription enregistree (en attente de confirmation) - callsign: SKY9451" "$(tail -n 5 $LI45)"
+check_eq "VE5i aucune session ouverte par l'inscription (page du compte : redirection)" "302" "$(curl -s -b "$CJ45" -o /dev/null -w '%{http_code}' "$BASE/pages/mon_compte.php")"
+
+# --- tant que l'adresse n'est pas confirmée
+r=$(lg45 SKY9451 'Motdepasse45!')
+check_in "VE6 connexion avant confirmation : message précis" "pas encore confirmée" "$r"
+check_in "VE6b ... avec le lien de renvoi" "renvoyer_verification.php" "$r"
+r=$(lg45 SKY9451 'faux')
+check_in "VE6c mauvais mot de passe : erreur générale" "Login ou mot de passe incorrect" "$r"; not_in "VE6d ... sans révéler le compte en attente" "pas encore confirmée" "$r"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9452',1,'$HASH','Desac','Quarante','ve45d0@example.invalid',0,0)"
+r=$(lg45 SKY9452 testpw)
+check_in "VE6e pilote désactivé par l'admin (sans jeton) : erreur générale" "Login ou mot de passe incorrect" "$r"; not_in "VE6f ... pas de message de confirmation" "pas encore confirmée" "$r"
+curl -s -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9451" --data-urlencode "password=Motdepasse45!" --data-urlencode "token=tok-ve45"
+check_eq "VE6g aucun jeton SimAddon pour un compte non confirmé" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-ve45'")"
+check_not=$(curl -s "$BASE/api/api_getCallsigns.php")
+not_in "VE7 absent de la liste publique des indicatifs" "SKY9451" "$check_not"; check_in "VE7b ... les pilotes actifs y sont" "TEST01" "$check_not"
+not_in "VE7c absent de la liste des pilotes du site" "SKY9451" "$(curl -s "$BASE/pages/pilotes.php?lang=fr")"
+
+# --- le lien : GET ne confirme pas (scanner de liens), POST confirme
+r=$(curl -s "$BASE/pages/verifier_email.php?token=$J45A&lang=fr")
+check_in "VE8 ouvrir le lien : bouton « Confirmer mon adresse »" "Confirmer mon adresse" "$r"
+check_eq "VE8b ... le compte reste inactif" "0" "$(sq "SELECT actif FROM PILOTES WHERE callsign='SKY9451'")"
+mk45; r=$(conf45 "$J45A")
+check_in "VE9 clic sur le bouton : adresse confirmée" "Adresse confirmée" "$r"
+check_eq "VE9b compte actif, jeton supprimé" "1 0" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=$(pid45 SKY9451)) FROM PILOTES WHERE callsign='SKY9451'" | tr '\t' ' ')"
+att45 "SUCCESS: Mail de bienvenue envoye - callsign: SKY9451"; check_eq "VE9c mail de bienvenue après la confirmation" "0" "$?"
+att45 "SUCCESS: Mail admin envoye (inscription) - callsign: SKY9451"; check_eq "VE9d mail à l'admin après la confirmation" "0" "$?"
+check_in "VE9e confirmation tracée" "Compte confirme - callsign: SKY9451 - ip=" "$(grep 'Compte confirme' $LI45 | tail -n 1)"
+r=$(conf45 "$J45A")
+check_in "VE10 deuxième clic avec le même lien : refusé" "pas valable" "$r"
+check_eq "VE11 connexion acceptée après confirmation" "302" "$(sq "DELETE FROM rate_limits WHERE action='login'"; curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9451" --data-urlencode "password=Motdepasse45!")"
+CB45="http://127.0.0.1:50945/simaddon-callback/?token=tok-ve45"
+sq "DELETE FROM rate_limits WHERE action='login'"
+check_eq "VE11b connexion SimAddon d'un pilote confirmé (contrat inchangé)" "302 $CB45" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9451" --data-urlencode "password=Motdepasse45!" --data-urlencode "token=tok-ve45" --data-urlencode "redirect=$CB45")"
+check_eq "VE11c ... jeton SimAddon enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='tok-ve45'")"
+sq "DELETE FROM simaddon_tokens WHERE token='tok-ve45'"
+# pilote existant (avant la migration) : actif = 1, aucune ligne de jeton, se connecte comme avant
+check_eq "VE11d pilote existant sans jeton : connexion inchangée" "302" "$(sq "DELETE FROM rate_limits WHERE action='login'"; curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")"
+
+# --- lien expiré, inventé, mal formé
+reg45 SKY9453 Bob Quarante ve45c@example.invalid >/dev/null
+J45C=$(jeton45 ve45c); ID45C=$(pid45 SKY9453)
+sq "UPDATE verifications_email SET expires_at = NOW() - INTERVAL 1 HOUR WHERE pilote_id=$ID45C"
+check_in "VE12 lien expiré : page de refus" "pas valable" "$(curl -s "$BASE/pages/verifier_email.php?token=$J45C&lang=fr")"
+check_in "VE12b lien expiré : clic refusé" "pas valable" "$(conf45 "$J45C")"
+check_eq "VE12c compte toujours inactif" "0" "$(sq "SELECT actif FROM PILOTES WHERE id=$ID45C")"
+check_in "VE13 jeton inventé (64 caractères hexadécimaux)" "pas valable" "$(conf45 "$(printf 'ab%.0s' $(seq 1 32))")"
+check_in "VE13b empreinte stockée utilisée comme jeton : refusée" "pas valable" "$(conf45 "$(sq "SELECT token_hash FROM verifications_email WHERE pilote_id=$ID45C")")"
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/pages/verifier_email.php?lang=fr" --data "token[]=x")
+check_in "VE13c jeton envoyé en tableau : page affichée" "HTTP200" "$r"; not_in "VE13d pas d'erreur PHP" "Uncaught" "$r"
+check_in "VE13e sans jeton : refus" "pas valable" "$(curl -s "$BASE/pages/verifier_email.php?lang=fr")"
+
+# --- renvoi du lien
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"; rm -f _mail_verif/*.eml
+r=$(rn45 ve45c@example.invalid)
+check_in "VE14 renvoi : message neutre" "Si un compte en attente existe" "$r"
+# le mail du renvoi part après la réponse de la page : on attend son arrivée (10 s au plus)
+for i in $(seq 1 20); do [ -s _mail_verif/rcpt_ve45c.eml ] && break; sleep 0.5; done
+J45C2=$(jeton45 ve45c)
+check_eq "VE14b nouveau lien envoyé, différent de l'ancien" "oui" "$([ -n "$J45C2" ] && [ "$J45C2" != "$J45C" ] && echo oui || echo non)"
+check_in "VE14c l'ancien lien ne marche plus" "pas valable" "$(conf45 "$J45C")"
+check_in "VE14d le nouveau lien marche (bouton)" "Confirmer mon adresse" "$(curl -s "$BASE/pages/verifier_email.php?token=$J45C2&lang=fr")"
+rm -f _mail_verif/*.eml
+r=$(rn45 ve45c@example.invalid)
+check_in "VE15 second renvoi aussitôt : même message" "Si un compte en attente existe" "$r"
+check_eq "VE15b ... mais aucun nouveau mail (2 minutes entre deux envois)" "non" "$([ -s _mail_verif/rcpt_ve45c.eml ] && echo oui || echo non)"
+r1=$(rn45 inconnu45@example.invalid); rm -f _mail_verif/*.eml; sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"; r2=$(rn45 ve45a@example.invalid)
+check_in "VE15c adresse inconnue : même message" "Si un compte en attente existe" "$r1"
+check_in "VE15d adresse d'un compte déjà confirmé : même message" "Si un compte en attente existe" "$r2"
+check_eq "VE15e ... aucun mail pour un compte déjà confirmé" "non" "$([ -s _mail_verif/rcpt_ve45a.eml ] && echo oui || echo non)"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"
+for i in 1 2 3; do rn45 inconnu45@example.invalid >/dev/null; done
+check_in "VE15f 4e demande en 5 min depuis la même IP : refusée" "Trop de tentatives" "$(rn45 inconnu45@example.invalid)"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"
+
+# --- réinscription : l'adresse reprend son compte en attente ; un indicatif en attente est protégé tant que son lien est valable
+reg45 SKY9454 Dan Quarante ve45d@example.invalid >/dev/null; ID45D1=$(pid45 SKY9454)
+r=$(PW45="Autre45!mdp" reg45 "" Dan Quarante ve45d@example.invalid)
+check_in "VE16 même adresse, lien encore valable, autre mot de passe : refusée (jamais remplacé par un tiers)" "attend sa confirmation" "$r"
+check_eq "VE16a ... l'ancien compte en attente est intact" "1 1" "$(sq "SELECT COUNT(*), SUM(id=$ID45D1) FROM PILOTES WHERE email='ve45d@example.invalid'" | tr '\t' ' ')"
+# même personne (formulaire renvoyé : même adresse, même mot de passe) : pas de second compte, nouveau lien vers la même adresse
+rm -f _mail_verif/rcpt_ve45d.eml; r=$(reg45 "" Dan Quarante ve45d@example.invalid)
+check_in "VE16i formulaire renvoyé par la même personne : accepté" "mail de confirmation" "$r"
+check_eq "VE16j ... aucun second compte, même indicatif" "1 $ID45D1" "$(sq "SELECT COUNT(*), MAX(id) FROM PILOTES WHERE email='ve45d@example.invalid'" | tr '\t' ' ')"
+sq "UPDATE verifications_email SET expires_at = NOW() - INTERVAL 1 HOUR WHERE pilote_id=$ID45D1"
+r=$(reg45 "" Dan Quarante ve45d@example.invalid)
+check_in "VE16g même adresse, lien expiré : acceptée" "mail de confirmation" "$r"
+check_eq "VE16b un seul compte pour l'adresse, ancien compte en attente remplacé" "1 1" "$(sq "SELECT COUNT(*), SUM(id<>$ID45D1) FROM PILOTES WHERE email='ve45d@example.invalid'" | tr '\t' ' ')"
+reg45 SKY9455 Eve Quarante ve45e@example.invalid >/dev/null
+r=$(reg45 SKY9455 Fay Quarante ve45f@example.invalid)
+check_in "VE16c indicatif d'un compte en attente (lien valable) : refusé" "déjà utilisé" "$r"
+check_eq "VE16d ancien compte intact" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ve45e@example.invalid'")"
+sq "UPDATE verifications_email SET expires_at = NOW() - INTERVAL 1 HOUR WHERE pilote_id=$(pid45 SKY9455)"
+r=$(reg45 SKY9455 Fay Quarante ve45f@example.invalid)
+check_in "VE16e lien expiré depuis moins de 5 jours : l'indicatif reste retenu pour son compte" "déjà utilisé" "$r"
+check_eq "VE16f l'indicatif appartient toujours à l'ancien compte" "ve45e@example.invalid" "$(sq "SELECT email FROM PILOTES WHERE callsign='SKY9455'")"
+r=$(reg45 SKY9455 Eve Quarante ve45e@example.invalid)
+check_in "VE16h même adresse et même indicatif, lien expiré : le compte est repris" "mail de confirmation" "$r"
+
+# --- nettoyage : comptes jamais confirmés dont le lien a expiré depuis plus de 5 jours (7 jours en tout)
+mkcpt45(){ sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('$1',1,'$HASH','Net','Quarante','$2',${4:-0},${5:-0}); INSERT INTO verifications_email (pilote_id,token_hash,expires_at) SELECT id, SHA2('$1',256), NOW() - INTERVAL $3 DAY FROM PILOTES WHERE callsign='$1'"; }
+mkcpt45 SKY9456 ve45n1@example.invalid 6
+mkcpt45 SKY9457 ve45n2@example.invalid 6
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE() - INTERVAL 9 DAY,$(pid45 SKY9457),(SELECT id FROM FLOTTE WHERE immat='F-TEST1'),'$DEP1','$ARR1',500,400,'10:00','12:00','01:00:00',0)"
+mkcpt45 SKY9458 ve45n3@example.invalid 6 1 0
+mkcpt45 SKY9459 ve45n4@example.invalid 6 0 1
+mkcpt45 SKY9460 ve45n5@example.invalid 2
+reg45 SKY9461 Gus Quarante ve45g@example.invalid >/dev/null
+check_eq "VE17 compte sans vol, lien expiré depuis 6 jours : supprimé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9456'")"
+check_eq "VE17b ... son jeton aussi" "0" "$(sq "SELECT COUNT(*) FROM verifications_email WHERE token_hash=SHA2('SKY9456',256)")"
+check_eq "VE17c avec un vol : conservé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9457'")"
+check_eq "VE17d administrateur : conservé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9458'")"
+check_eq "VE17e compte actif avec un jeton resté en base : conservé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9459'")"
+check_eq "VE17f lien expiré depuis 2 jours seulement : conservé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE callsign='SKY9460'")"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$(pid45 SKY9457)"
+
+# --- inscription et jeton dans une seule transaction : si le jeton ne peut pas s'écrire, le compte n'existe pas
+sq "RENAME TABLE verifications_email TO verifications_email_hs"
+r=$(reg45 SKY9462 Hal Quarante ve45h@example.invalid)
+sq "RENAME TABLE verifications_email_hs TO verifications_email"
+check_in "VE18 jeton impossible à écrire : erreur d'inscription" "Erreur lors de l" "$r"
+check_eq "VE18b aucun compte orphelin créé" "0" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ve45h@example.invalid'")"
+
+# --- admin : valider à la main, renvoyer le lien, case « Actif »
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9463',1,'$HASH','Admin','Quarante','ve45adm@example.invalid',1,1)"
+CA45=$(mktemp); sq "DELETE FROM rate_limits WHERE action='login'"
+curl -s -c "$CA45" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9463" --data-urlencode "password=testpw"
+adm45(){ curl -s -b "$CA45" -X POST "$BASE/admin/admin_gestion_pilotes.php?lang=fr" --data-urlencode "pilote_id=$1" "${@:2}"; }
+reg45 SKY9464 Ivan Quarante ve45i@example.invalid >/dev/null; I45=$(pid45 SKY9464)
+r=$(adm45 $I45)
+check_in "VE19 fiche d'un compte en attente : état et boutons" "attend la confirmation" "$r"; check_in "VE19b bouton de validation" "Valider sans mail" "$r"
+r=$(adm45 $(pid45 SKY9451)); not_in "VE19c compte déjà confirmé : pas de bouton de validation" "Valider sans mail" "$r"
+rm -f _mail_verif/*.eml; J45I=$(sq "SELECT token_hash FROM verifications_email WHERE pilote_id=$I45")
+r=$(adm45 $I45 --data-urlencode "renvoyer_mail=1")
+check_in "VE20 admin : renvoyer le lien" "Nouveau lien envoyé" "$r"
+check_eq "VE20b ... nouveau jeton, mail reçu" "oui" "$([ -n "$(jeton45 ve45i)" ] && [ "$(sq "SELECT token_hash FROM verifications_email WHERE pilote_id=$I45")" != "$J45I" ] && echo oui || echo non)"
+r=$(adm45 $I45 --data-urlencode "valider_mail=1")
+check_in "VE21 admin : valider sans mail" "Compte validé" "$r"
+check_eq "VE21b compte actif, jeton supprimé" "1 0" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=$I45) FROM PILOTES WHERE id=$I45" | tr '\t' ' ')"
+r=$(adm45 $(pid45 SKY9452) --data-urlencode "valider_mail=1")
+check_in "VE21c compte désactivé par l'admin (sans jeton) : pas de validation" "n&#039;attend pas de confirmation" "$r"
+check_eq "VE21d ... toujours inactif" "0" "$(sq "SELECT actif FROM PILOTES WHERE callsign='SKY9452'")"
+reg45 SKY9465 Jo Quarante ve45j@example.invalid >/dev/null; J45=$(pid45 SKY9465)
+adm45 $J45 --data-urlencode "update=1" --data-urlencode "prenom=Jo" --data-urlencode "nom=Quarante" --data-urlencode "email=ve45j@example.invalid" --data-urlencode "actif=1" --data-urlencode "grade_id=1" >/dev/null
+check_eq "VE22 case « Actif » cochée sur un compte en attente : actif, jeton supprimé" "1 0" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=$J45) FROM PILOTES WHERE id=$J45" | tr '\t' ' ')"
+rm -f "$CA45"
+
+docker rm -f simweb-smtp-verif >/dev/null 2>&1
+rm -rf _mail_verif _mk45; rm -f "$CJ45"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','login'); DELETE FROM simaddon_tokens WHERE token='tok-ve45'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+
+echo "== 46. Validation du compte par mail, parcours réels : SimAddon, mot de passe oublié, formulaire renvoyé, double clic, admin (testeur, 22/12/2026) =="
+# Section à part (budget de 30 s : la 45 en prend déjà 22). Indicatifs SKY947x, adresses ve46*@example.invalid.
+LI46=../scripts/logs/inscriptions.log
+docker rm -f simweb-smtp-verif >/dev/null 2>&1; rm -rf _mail_verif46; mkdir -p _mail_verif46; chmod 777 _mail_verif46 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-verif --network container:simweb-web-test \
+  -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_verif46:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-verif python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+jeton46(){ [ -s "_mail_verif46/rcpt_$1.eml" ] && python -I lire_mail.py "_mail_verif46/rcpt_$1.eml" texte 2>&1 | tr -d '\r' | grep -o '[0-9a-f]\{64\}' | head -1; }
+# reg46 <callsign> <prénom> <email> [jeton du formulaire] : formulaire d'inscription (compteurs de limite remis à zéro avant)
+reg46(){ sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"; curl -s --max-time 20 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=${4-$REGTOK}" --data-urlencode "ref_interne=" --data-urlencode "callsign=$1" --data-urlencode "prenom=$2" --data-urlencode "nom=Quarante" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse46!" --data-urlencode "motdepasse2=Motdepasse46!"; }
+conf46(){ curl -s --max-time 20 -X POST "$BASE/pages/verifier_email.php?lang=fr" --data-urlencode "token=$1"; }
+# login46 <callsign> <mot de passe> [token] [redirect] : formulaire de connexion (navigateur ou SimAddon)
+login46(){ curl -s -w ' HTTP%{http_code} %{redirect_url}' -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=$1" --data-urlencode "password=$2" --data-urlencode "token=${3:-}" --data-urlencode "redirect=${4:-}"; }
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password'); DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)
+  ; INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9470',1,'$HASH','Admin','Quarante','ve46adm@example.invalid',1,1),('SKY9471',1,'$HASH','Desac','Quarante','ve46d0@example.invalid',0,0)"
+CA46=$(mktemp); curl -s -c "$CA46" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9470" --data-urlencode "password=testpw"
+
+# page d'inscription laissée ouverte plus de 12 h : refus avec message, la page renvoyée porte un nouveau jeton (renvoyé à la fin, après 3 s)
+r=$(reg46 "" Pia ve46p@example.invalid "$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/includes/verification_email.php"; echo inscription_jeton_creer(time() - 43300);')")
+check_in "VE30 formulaire affiché depuis plus de 12 h : refusé avec un message" "pas pu être validé" "$r"
+TF46P=$(printf '%s' "$r" | grep -o 'name="t_form" value="[^"]*"' | sed 's/.*value="//; s/"$//'); T46P=$(date +%s)
+# champ piège : masqué par la feuille servie (sinon un humain le verrait, le remplirait, et n'aurait ni compte ni mail)
+check_in "VE31 champ piège hors écran dans la feuille de style servie" ".champ-piege { position: absolute; left: -10000px" "$(curl -s "$BASE/css/styles.css")"
+check_in "VE31b champ piège hors tabulation, sans saisie automatique, facultatif" 'name="ref_interne" value="" tabindex="-1" autocomplete="off">' "$(curl -s "$BASE/pages/register.php?lang=fr")"
+
+# SimAddon 6.1.1 à 6.1.3 (SiteConnection.Login) : navigateur sur login.php?token=&redirect=http://127.0.0.1:port/simaddon-callback/?token=, compte pas encore confirmé
+reg46 SKY9472 Kim ve46k@example.invalid >/dev/null
+TK46=tst46simaddon; CBK46="http://127.0.0.1:50946/simaddon-callback/?token=$TK46"
+r=$(login46 SKY9472 'Motdepasse46!' "$TK46" "$CBK46")
+check_in "VE23 SimAddon, compte non confirmé : page de connexion, pas de retour vers 127.0.0.1" "HTTP200" "$r"
+check_in "VE23b ... message « pas encore confirmée »" "pas encore confirmée" "$r"
+check_in "VE23c ... le formulaire garde le jeton de SimAddon" "name=\"token\" value=\"$TK46\"" "$r"
+check_in "VE23d ... et l'adresse de retour vers SimAddon" "name=\"redirect\" value=\"$CBK46\"" "$r"
+check_eq "VE23e ... aucun jeton SimAddon enregistré" "0" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='$TK46'")"
+conf46 "$(jeton46 ve46k)" >/dev/null
+r=$(login46 SKY9472 'Motdepasse46!' "$TK46" "$CBK46")
+check_eq "VE23f confirmé dans un autre onglet, même formulaire renvoyé : retour vers SimAddon" "302 $CBK46" "${r##* HTTP}"
+check_eq "VE23g ... jeton SimAddon enregistré" "1" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE token='$TK46'")"
+
+# mot de passe oublié avant d'avoir confirmé : le mot de passe change, le compte reste en attente, la connexion le dit
+reg46 SKY9473 Lea ve46l@example.invalid >/dev/null; J46L=$(jeton46 ve46l)
+check_in "VE24 mot de passe oublié sur un compte non confirmé : message habituel" "Si un compte existe" "$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=ve46l@example.invalid")"
+curl -s -o /dev/null -X POST "$BASE/pages/reset_password.php?token=$(sq "SELECT token FROM password_resets WHERE email='ve46l@example.invalid' ORDER BY id DESC LIMIT 1")&lang=fr" --data-urlencode "newpass=Nouveau46pw!"
+r=$(login46 SKY9473 'Nouveau46pw!')
+check_in "VE24b connexion avec le nouveau mot de passe : « pas encore confirmée », pas « incorrect »" "pas encore confirmée" "$r"
+check_eq "VE24c ... compte toujours en attente, lien de l'inscription gardé" "0 1" "$(sq "SELECT p.actif, (SELECT COUNT(*) FROM verifications_email v WHERE v.pilote_id=p.id) FROM PILOTES p WHERE p.callsign='SKY9473'" | tr '\t' ' ')"
+check_in "VE24d le lien reçu à l'inscription confirme toujours" "Adresse confirmée" "$(conf46 "$J46L")"
+check_in "VE24e connexion avec le nouveau mot de passe acceptée" "HTTP302" "$(login46 SKY9473 'Nouveau46pw!')"
+
+# mail pas reçu : le pilote renvoie le même formulaire (même indicatif, même adresse, lien encore valable)
+reg46 SKY9474 Max ve46m@example.invalid >/dev/null; J46M1=$(jeton46 ve46m)
+check_in "VE25 même formulaire renvoyé : accepté" "mail de confirmation" "$(reg46 SKY9474 Max ve46m@example.invalid)"
+check_eq "VE25b un seul compte, indicatif gardé" "1 SKY9474" "$(sq "SELECT COUNT(*), MAX(callsign) FROM PILOTES WHERE email='ve46m@example.invalid'" | tr '\t' ' ')"
+J46M2=$(jeton46 ve46m)
+check_in "VE25c le premier lien ne marche plus" "pas valable" "$(conf46 "$J46M1")"
+check_in "VE25d le second lien confirme" "Adresse confirmée" "$(conf46 "$J46M2")"
+
+# double clic sur « Confirmer » (deux POST en même temps) : une seule confirmation, mails admin et bienvenue une seule fois
+reg46 SKY9475 Noe ve46n@example.invalid >/dev/null; J46N=$(jeton46 ve46n)
+MK46=$(wc -l < "$LI46")
+# un seul curl, deux transferts ouverts en même temps (deux curl lancés par le shell arrivent l'un après l'autre sous Windows)
+curl -s -Z --parallel-immediate --max-time 20 -X POST --data-urlencode "token=$J46N" "$BASE/pages/verifier_email.php?lang=fr" "$BASE/pages/verifier_email.php?lang=fr" > _dc46
+check_eq "VE26 double clic : une seule page « Adresse confirmée »" "1" "$(grep -c 'Adresse confirmée' _dc46)"
+check_eq "VE26b compte actif, jeton supprimé" "1 0" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=p.id) FROM PILOTES p WHERE callsign='SKY9475'" | tr '\t' ' ')"
+for i in $(seq 1 20); do tail -n +$((MK46+1)) "$LI46" | grep -qF "SUCCESS: Mail de bienvenue envoye - callsign: SKY9475" && break; sleep 0.5; done; sleep 0.5
+check_eq "VE26c mail admin et mail de bienvenue envoyés une seule fois" "1 1" "$(tail -n +$((MK46+1)) "$LI46" | grep -c 'SUCCESS: Mail admin envoye (inscription) - callsign: SKY9475') $(tail -n +$((MK46+1)) "$LI46" | grep -c 'SUCCESS: Mail de bienvenue envoye - callsign: SKY9475')"
+
+# pilote désactivé par l'admin (actif = 0, sans jeton, comme en prod) : ni son adresse ni son indicatif ne sont repris par une inscription
+check_in "VE27 adresse d'un pilote désactivé : refusée" "Un compte avec cet email existe déjà" "$(reg46 "" Zed ve46d0@example.invalid)"
+check_in "VE27b indicatif d'un pilote désactivé : refusé" "déjà utilisé" "$(reg46 SKY9471 Zed ve46z@example.invalid)"
+check_eq "VE27c pilote désactivé intact (non supprimé par le nettoyage)" "1 0 ve46d0@example.invalid" "$(sq "SELECT COUNT(*), MAX(actif), MAX(email) FROM PILOTES WHERE callsign='SKY9471'" | tr '\t' ' ')"
+
+# admin : adresse mal saisie corrigée sans cocher « Actif » ; compte absent de la comparaison des vols ; lien renvoyé à la bonne adresse
+reg46 SKY9476 Oda ve46typo@example.invalid >/dev/null; O46=$(sq "SELECT id FROM PILOTES WHERE callsign='SKY9476'")
+H46O=$(sq "SELECT token_hash FROM verifications_email WHERE pilote_id=$O46")
+curl -s -o /dev/null -b "$CA46" -X POST "$BASE/admin/admin_gestion_pilotes.php?lang=fr" --data-urlencode "pilote_id=$O46" --data-urlencode "update=1" --data-urlencode "prenom=Oda" --data-urlencode "nom=Quarante" --data-urlencode "email=ve46o@example.invalid" --data-urlencode "grade_id=1"
+check_eq "VE28 adresse corrigée par l'admin, case « Actif » non cochée : toujours en attente" "0 1 ve46o@example.invalid" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=$O46), email FROM PILOTES WHERE id=$O46" | tr '\t' ' ')"
+check_eq "VE28a adresse corrigée : l'ancien lien est invalidé, un nouveau est parti vers la nouvelle adresse" "1 oui" "$(sq "SELECT COUNT(*) FROM verifications_email WHERE pilote_id=$O46 AND token_hash<>'$H46O'" | tr -d '\r') $([ -s _mail_verif46/rcpt_ve46o.eml ] && echo oui || echo non)"
+r=$(curl -s -b "$CA46" "$BASE/pages/comparer_vols.php?lang=fr")
+not_in "VE29 comparaison des vols : compte en attente absent de la liste des pilotes" 'value="SKY9476"' "$r"
+check_in "VE29b ... pilote confirmé présent" 'value="SKY9474"' "$r"
+check_in "VE28b admin : lien renvoyé" "Nouveau lien envoyé" "$(curl -s -b "$CA46" -X POST "$BASE/admin/admin_gestion_pilotes.php?lang=fr" --data-urlencode "pilote_id=$O46" --data-urlencode "renvoyer_mail=1")"
+check_in "VE28c le lien reçu à la nouvelle adresse confirme" "Adresse confirmée" "$(conf46 "$(jeton46 ve46o)")"
+
+# fuseaux : dans Docker, PHP (Europe/Paris) a 1 h d'avance sur MariaDB (UTC) ; un lien qui expire dans 30 min à l'heure de la base marche
+reg46 SKY9477 Uma ve46u@example.invalid >/dev/null; J46U=$(jeton46 ve46u)
+sq "UPDATE verifications_email SET expires_at = NOW() + INTERVAL 30 MINUTE WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='SKY9477')"
+check_in "VE32 lien valable encore 30 min (heure de la base) : bouton affiché" "Confirmer mon adresse" "$(curl -s "$BASE/pages/verifier_email.php?token=$J46U&lang=fr")"
+check_in "VE32b ... et clic accepté" "Adresse confirmée" "$(conf46 "$J46U")"
+
+# page restée ouverte (suite de VE30) : le jeton de la page de refus est accepté une fois les 3 s passées
+while [ $(( $(date +%s) - T46P )) -lt 4 ]; do sleep 1; done
+check_in "VE30b formulaire renvoyé depuis la page de refus : accepté" "mail de confirmation" "$(reg46 "" Pia ve46p@example.invalid "$TF46P")"
+check_eq "VE30c ... un compte créé, en attente" "1 0" "$(sq "SELECT COUNT(*), MAX(actif) FROM PILOTES WHERE email='ve46p@example.invalid'" | tr '\t' ' ')"
+
+# serveur SMTP muet (connexion acceptée, aucune réponse) : l'inscription n'attend pas plus de ~20 s, le compte existe, message d'échec + lien de renvoi
+docker rm -f simweb-smtp-verif >/dev/null 2>&1
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-verif --network container:simweb-web-test \
+  -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" python:3.12-alpine python -u /s/fake_smtp.py 25 - muet >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-verif python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+T33=$(date +%s); r=$(reg46 SKY9480 Muet ve46s@example.invalid); D33=$(( $(date +%s) - T33 ))
+check_eq "VE33 serveur SMTP muet : l'inscription rend la main en moins de 20 s" "oui" "$([ "$D33" -lt 20 ] && echo oui || echo "non ($D33 s)")"
+check_in "VE33b ... message d'échec d'envoi et lien de renvoi" "n'a pas pu être envoyé" "$r"
+check_eq "VE33c ... le compte est créé, en attente, avec son jeton" "1 0 1" "$(sq "SELECT COUNT(*), MAX(actif), (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=PILOTES.id) FROM PILOTES WHERE callsign='SKY9480'" | tr '\t' ' ')"
+docker rm -f simweb-smtp-verif >/dev/null 2>&1
+rm -rf _mail_verif46 _dc46; rm -f "$CA46"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password'); DELETE FROM simaddon_tokens WHERE token='$TK46'; DELETE FROM password_resets WHERE email LIKE 've46%@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

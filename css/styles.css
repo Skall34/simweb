@@ -1268,6 +1268,12 @@ footer {
 .alert.success { background: #d4edda; border-color: #c3e6cb; color: #155724; }
 .alert.error { background: #f8d7da; border-color: #f5c6cb; color: #721c24; }
 .form-etroite { max-width: 400px; }
+/* Piège à robots du formulaire d'inscription (22/12/2026) : champ hors écran, jamais vu ni rempli par un humain */
+.champ-piege { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+/* Lien présenté comme un bouton (<a class="btn btn-lien">) */
+.btn-lien { display: inline-block; text-decoration: none; }
+/* Admin → Pilotes : compte en attente de la confirmation de son adresse */
+.admin-pilots-mail-attente { margin: 0 0 10px; font-weight: bold; }
 
 /* === FORM ACTIONS - Global === */
 .form-actions { margin-top: 12px; }

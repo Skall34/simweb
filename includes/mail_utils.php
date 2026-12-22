@@ -138,6 +138,11 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
             $mail->SMTPSecure = defined('SMTP_SECURE') ? SMTP_SECURE : 'tls';
             $mail->Port = defined('SMTP_PORT') ? SMTP_PORT : 587;
             $mail->Timeout = $smtpTimeout;
+            // Appel synchrone qui demande un délai (smtpTimeout) : borne aussi l'attente de chaque réponse du serveur
+            // (PHPMailer l'attend 300 s par défaut : un SMTP muet bloquait la page plus de 2 minutes, 22/12/2026)
+            if (isset($options['smtpTimeout'])) {
+                $mail->getSMTPInstance()->Timelimit = $smtpTimeout;
+            }
             $mail->setFrom(
                 defined('SMTP_FROM_EMAIL') ? SMTP_FROM_EMAIL : SMTP_USERNAME,
                 defined('SMTP_FROM_NAME') ? SMTP_FROM_NAME : 'Virtual Airline'
@@ -991,6 +996,36 @@ function mailMotDePasseContenu($lien, $lang) {
     $pied = $e($tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]));
     $html = mailGabarit($lang, $subject, $tr('mail_reset_banner'), $lignes, $pied);
     $text = $tr('mail_pilote_hello_anon') . "\n\n" . $intro . "\n" . $lien . "\n\n" . $expire . "\n" . $ignorer . "\n\n"
+        . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n";
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Mail « Confirmez votre adresse » envoyé à l'inscription (G-17, 22/12/2026), dans la langue du site au moment de l'inscription :
+ * bouton vers la page de confirmation, lien en clair dessous, durée de validité. Le compte reste inactif tant qu'on n'a pas cliqué.
+ * Retour : ['subject', 'html', 'text'].
+ */
+function mailVerificationContenu($lien, $lang, $prenom, $callsign) {
+    require_once __DIR__ . '/../lang.php';
+    $lang = langue_autorisee($lang) ? $lang : 'fr';
+    $tr = function ($k, $p = []) use ($lang) { return t_mail($k, $p, $lang); };
+    $e = 'mailEchapper';
+    $compagnie = mailCompagnie();
+    $prenom = trim((string)$prenom);
+    $subject = preg_replace('/[\r\n]+/', ' ', $tr('mail_verif_subject', ['compagnie' => $compagnie]));
+    $bonjour = $prenom !== '' ? $tr('mail_pilote_hello', ['prenom' => $prenom]) : $tr('mail_pilote_hello_anon');
+    $intro = $tr('mail_verif_intro', ['callsign' => $callsign]);
+    $expire = $tr('mail_verif_expiry');
+    $ignorer = $tr('mail_verif_ignore');
+    $lignes = mailLigneTexte($e($bonjour) . '<br>' . $e($intro))
+        . mailLigneGrand($tr('mail_welcome_callsign'), $callsign)
+        . '<tr><td colspan="2" style="padding:14px 20px 6px;"><a href="' . $e($lien) . '" style="display:inline-block;background:#004080;color:#ffffff;text-decoration:none;padding:9px 18px;border-radius:6px;font-size:14px;font-weight:bold;">'
+        . $e($tr('mail_verif_button')) . '</a></td></tr>'
+        . '<tr><td colspan="2" style="padding:6px 20px 0;font-size:12px;color:#555555;word-break:break-all;">' . $e($lien) . '</td></tr>'
+        . mailLigneTexte($e($expire) . '<br>' . $e($ignorer)) . '<tr><td colspan="2" style="height:16px;"></td></tr>';
+    $pied = $e($tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]));
+    $html = mailGabarit($lang, $subject, $tr('mail_verif_banner'), $lignes, $pied);
+    $text = $bonjour . "\n\n" . $intro . "\n" . $lien . "\n\n" . $expire . "\n" . $ignorer . "\n\n"
         . $tr('mail_pilote_footer_auto', ['compagnie' => $compagnie]) . "\n";
     return ['subject' => $subject, 'html' => $html, 'text' => $text];
 }
