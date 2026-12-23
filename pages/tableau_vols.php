@@ -243,17 +243,17 @@ try {
         ?>
             <tr class="vol-row" title="<?= htmlspecialchars($pirep_complet) ?>" data-details="<?= $details_json ?>">
                 <td class="col-date"><?= $date_formatee ?></td>
-                <td class="col-callsign"><?php echo htmlspecialchars($vol['callsign']); ?></td>
-                <td class="col-immat"><?php echo htmlspecialchars($vol['immat']); ?></td>
-                <td class="col-fleet-type"><?php echo htmlspecialchars($vol['fleet_type_libelle']); ?></td>
-                <td class="col-icao"><?php echo htmlspecialchars($vol['depart']); ?></td>
-                <td class="col-icao"><?php echo htmlspecialchars($vol['destination']); ?></td>
-                <td class="col-fuel"><?php echo rtrim(rtrim(htmlspecialchars($vol['fuel_arrivee']), '0'), '.') ?: '0'; ?></td>
-                <td class="col-conso"><?php echo rtrim(rtrim(htmlspecialchars($vol['conso']), '0'), '.') ?: '0'; ?></td>
-                <td class="col-payload"><?php echo htmlspecialchars($vol['payload']); ?></td>
-                <td class="col-time"><?php echo htmlspecialchars($vol['heure_arrivee']); ?></td>
+                <td class="col-callsign"><?php echo htmlspecialchars($vol['callsign'] ?? ''); ?></td>
+                <td class="col-immat"><?php echo htmlspecialchars($vol['immat'] ?? ''); ?></td>
+                <td class="col-fleet-type"><?php echo htmlspecialchars($vol['fleet_type_libelle'] ?? ''); ?></td>
+                <td class="col-icao"><?php echo htmlspecialchars($vol['depart'] ?? ''); ?></td>
+                <td class="col-icao"><?php echo htmlspecialchars($vol['destination'] ?? ''); ?></td>
+                <td class="col-fuel"><?php echo rtrim(rtrim(htmlspecialchars($vol['fuel_arrivee'] ?? ''), '0'), '.') ?: '0'; ?></td>
+                <td class="col-conso"><?php echo rtrim(rtrim(htmlspecialchars($vol['conso'] ?? ''), '0'), '.') ?: '0'; ?></td>
+                <td class="col-payload"><?php echo htmlspecialchars($vol['payload'] ?? ''); ?></td>
+                <td class="col-time"><?php echo htmlspecialchars($vol['heure_arrivee'] ?? ''); ?></td>
                 <td class="col-time"><?php echo htmlspecialchars(substr($vol['block_time'], 0, 8)); ?></td>
-                <td class="col-immat"><?php echo htmlspecialchars($vol['note_du_vol']); ?></td>
+                <td class="col-immat"><?php echo htmlspecialchars($vol['note_du_vol'] ?? ''); ?></td>
                 <td class="col-recette">
                     <?php
                     $recette = $vol['cout_vol'] !== null ? (float)$vol['cout_vol'] : 0;
