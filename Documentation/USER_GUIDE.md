@@ -88,17 +88,20 @@ Bienvenue dans votre compagnie aérienne virtuelle ! Ce système vous permet de 
 
 Cliquez sur le drapeau souhaité. L'interface bascule immédiatement.
 
-### Modifier Votre Profil
+### Votre Compte
 
 **Menu : Mon Compte**
 
-Vous pouvez modifier :
-- Nom / Prénom
-- Email
-- Mot de passe
-- Langue préférée
+Vous pouvez :
+- Consulter vos informations (indicatif, nom, prénom, email, grade, revenu cumulé), votre dernier salaire et vos statistiques
+- Voir la répartition de votre temps de vol par type d'avion et vos 3 aéroports les plus fréquentés
+- Changer votre mot de passe (SimAddon devra ensuite se reconnecter)
+- Activer ou couper les mails de réservation et de vol
+- Annuler votre réservation en cours
 
-**⚠️ Le callsign ne peut pas être modifié** (c'est votre identifiant unique).
+La langue se choisit dans la liste en haut à droite de chaque page.
+
+**Le nom, le prénom et l'email ne se modifient pas depuis cette page** : demandez à un administrateur. L'indicatif (callsign) ne change pas.
 
 ---
 
@@ -373,44 +376,21 @@ Routes pré-définies par les administrateurs avec caractéristiques spécifique
 
 ### Installation SimAddon
 
-1. **Télécharger :** Depuis le site de votre compagnie ou GitHub
-2. **Installer :** Suivre l'assistant d'installation MSFS
-3. **Redémarrer MSFS**
+SimAddon est une application Windows, pour MSFS et X-Plane.
 
-### Configuration SimAddon
+1. **Télécharger** l'installateur depuis les versions publiées sur GitHub (ou le lien donné par votre compagnie)
+2. **Lancer** l'installateur et suivre les étapes
 
-**Étape 1 : Générer votre Token**
+### Connexion au Site
 
-1. Connectez-vous sur le site de la VA
-2. Menu **"Mon Compte"**
-3. Section **"Token SimAddon"**
-4. Cliquez **"Générer un nouveau token"**
-5. **Copiez le token** (64 caractères alphanumériques)
+1. **Ouvrir SimAddon**
+2. Menu **File > Login** : votre navigateur ouvre la page de connexion du site
+3. **Saisir** votre indicatif et votre mot de passe : SimAddon est alors connecté
 
-   ```
-   Exemple : a1b2c3d4e5f6...xyz789
-   ```
-
-   **⚠️ IMPORTANT :**
-   - Ne partagez JAMAIS votre token !
-   - Il permet d'enregistrer des vols en votre nom
-   - Si compromis : régénérez-en un nouveau
-
-**Étape 2 : Configurer SimAddon**
-
-1. **Lancer MSFS**
-2. **Ouvrir SimAddon** (panneau VFR ou toolbar)
-3. **Onglet "Configuration"**
-4. Remplir :
-
-   | Champ | Valeur |
-   |-------|--------|
-   | **URL API** | `https://votre-compagnie.com/api/` |
-   | **Token** | (coller le token copié) |
-   | **Callsign** | SKY0042 |
-
-5. **Cliquer "Tester connexion"**
-6. **Si vert ✓ : OK, sinon vérifier URL/Token**
+- **File > Check session** vérifie que la connexion est toujours valable
+- **File > Logout** déconnecte SimAddon
+- Se déconnecter du site dans le navigateur ne déconnecte pas SimAddon
+- Après un changement de mot de passe, refaites **File > Login**
 
 ### Utiliser SimAddon en Vol
 
@@ -518,17 +498,14 @@ Quand vous atterrissez et **arrêtez les moteurs** :
 #### "Impossible de se connecter à la VA"
 
 **Solutions :**
-1. Vérifier URL API (doit finir par `/api/`)
-2. Vérifier token (64 caractères exacts)
-3. Vérifier connexion internet
-4. Tester URL dans navigateur : `https://votre-va.com/api/api_check_session.php?token=VOTRE_TOKEN`
+1. Vérifier l'adresse du site dans les réglages de SimAddon
+2. Vérifier la connexion internet
+3. Vérifier que le site s'ouvre dans le navigateur
+4. Refaire **File > Logout** puis **File > Login**
 
 #### "Token invalide ou expiré"
 
-**Solution :**
-1. Aller sur le site → Mon Compte
-2. Générer nouveau token
-3. Copier/coller dans SimAddon
+**Solution :** dans SimAddon, **File > Logout** puis **File > Login**.
 
 #### "Vol non enregistré"
 
@@ -1079,9 +1056,9 @@ R : Oui, utilisez "Saisie Manuelle" pour enregistrer vos vols. Mais SimAddon est
 **Q : Mon vol SimAddon n'est pas enregistré**
 
 R : Vérifiez :
-1. Token valide (Mon Compte)
+1. SimAddon connecté au site (menu File > Check session)
 2. Connexion internet active
-3. URL API correcte (finit par `/api/`)
+3. Adresse du site correcte dans les réglages de SimAddon
 4. Avion existe dans la flotte
 5. Pas de doublon (même vol déjà envoyé)
 
@@ -1223,9 +1200,8 @@ R : Généralement non (risque de triche). Contactez admin pour cas exceptionnel
 
 1. **Jour 1 : Configuration**
    - Créer compte
-   - Générer token SimAddon
-   - Configurer SimAddon
-   - Tester connexion
+   - Installer SimAddon
+   - Le connecter au site (File > Login)
 
 2. **Jour 2 : Premier vol**
    - Choisir avion simple (Cessna 172)
