@@ -461,6 +461,12 @@ return [
     'account_top3_airports_title' => 'Top 3 Most Visited Airports',
     'account_label_flights' => 'flights',
     'account_confirm_cancel_reservation' => 'Confirm reservation cancellation?',
+    'account_reservation_not_found' => 'Reservation not found.',
+    'account_reservation_bad_status' => 'This reservation can no longer be cancelled.',
+    'account_reservation_cancelled' => 'Reservation cancelled.',
+    'account_reservation_cancel_error' => 'The reservation could not be cancelled. Please try again.',
+    'account_type_chart_title' => 'Flight time by aircraft type',
+    'account_type_others' => 'Others',
 
         // --- Pages: Stats ---
     'stats_title' => 'Company general statistics',

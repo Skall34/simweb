@@ -459,6 +459,12 @@ return [
     'account_top3_airports_title' => 'Top 3 aéroports les plus fréquentés',
     'account_label_flights' => 'vols',
     'account_confirm_cancel_reservation' => "Confirmer l'annulation de la réservation ?",
+    'account_reservation_not_found' => 'Réservation introuvable.',
+    'account_reservation_bad_status' => 'Cette réservation ne peut plus être annulée.',
+    'account_reservation_cancelled' => 'Réservation annulée.',
+    'account_reservation_cancel_error' => 'La réservation n\'a pas pu être annulée. Veuillez réessayer.',
+    'account_type_chart_title' => 'Temps de vol par type d\'avion',
+    'account_type_others' => 'Autres',
 
     // --- Pages : Statistiques ---
     'stats_title' => 'Statistiques générales de la compagnie',

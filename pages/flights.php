@@ -5,6 +5,7 @@ session_start();
 require_once __DIR__ . '/../includes/db_connect.php';
 
 require_once __DIR__ . '/../includes/require_login.php';
+require_once __DIR__ . '/../includes/format_heures.php';
 
 $userId = $_SESSION['user']['id'];
 
@@ -74,8 +75,6 @@ try {
     $totalFlights = 0;
     $totalSeconds = 0;
 }
-// 101 700 secondes -> « 28 h 15 »
-$formatHours = fn(int $sec) => sprintf('%d h %02d', intdiv($sec, 3600), intdiv($sec % 3600, 60));
 
 $params = ['id_pilote' => $userId];
 if ($immatFilter !== '') {
@@ -174,7 +173,7 @@ include __DIR__ . '/../includes/menu_logged.php';
     <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
     <h2><?= t('flights_title') ?> (<?= $totalFlights ?>)</h2>
-    <p class="flights-total"><?= t('flights_total_hours') ?> <strong><?= $formatHours($totalSeconds) ?></strong></p>
+    <p class="flights-total"><?= t('flights_total_hours') ?> <strong><?= format_heures($totalSeconds) ?></strong></p>
     <form method="get" action="flights.php" class="filters-form">
         <label for="immat"><?= t('flights_filter_immat') ?>:</label>
         <input type="text" id="immat" name="immat" value="<?= htmlspecialchars($immatFilter) ?>" placeholder="Ex: F-XXXX" class="fleet-filter-input input-160">
@@ -203,7 +202,7 @@ include __DIR__ . '/../includes/menu_logged.php';
         if ($immatFilter !== '' || $missionFilter !== '' || $fleetTypeFilter !== '') {
             $filteredSeconds = (int)array_sum(array_column($flights, 'flight_seconds'));
             echo '<p class="filter-info">' . $nbResults . ' ' . t('flights_filter_results') . ' '
-                . t('flights_filter_hours') . ' <strong>' . $formatHours($filteredSeconds) . '</strong></p>';
+                . t('flights_filter_hours') . ' <strong>' . format_heures($filteredSeconds) . '</strong></p>';
         }
     ?>
     <?php if (empty($flights)): ?>

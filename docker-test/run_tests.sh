@@ -802,7 +802,8 @@ if [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ]; then ok "K9 identifiant d
 # G-15 et G-13 : Mon compte
 sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
 sq "INSERT INTO simaddon_tokens (user_id, token, expires_at) VALUES ($PW1,'tok-pw1-a',NOW() + INTERVAL 1 DAY),($PW1,'tok-pw1-b',NULL),($PW2,'tok-pw2',NULL)"
-chg(){ curl -s -b "$CP" -c "$CP" -X POST "$BASE/pages/mon_compte.php?lang=$1" --data-urlencode "old_password=$2" --data-urlencode "new_password=$3" --data-urlencode "new_password_confirm=$4"; }
+chgtok(){ curl -s -b "$CP" -c "$CP" "$BASE/pages/mon_compte.php" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
+chg(){ curl -s -b "$CP" -c "$CP" -X POST "$BASE/pages/mon_compte.php?lang=$1" --data-urlencode "csrf_token=$(chgtok)" --data-urlencode "old_password=$2" --data-urlencode "new_password=$3" --data-urlencode "new_password_confirm=$4"; }
 r=$(chg fr testpw court court)
 check_in "K10 mot de passe de 5 caractères refusé (fr)" "au moins 8 caractères" "$r"
 check_eq "K10b jetons conservés après un refus" "2" "$(sq "SELECT COUNT(*) FROM simaddon_tokens WHERE user_id=$PW1")"
@@ -1578,8 +1579,8 @@ RID22=$(sq "SELECT id FROM RESERVATIONS WHERE ligne_id=99303 AND statut='reserve
 T22=$(compte_tok "$CJ25")
 HASH22=$(sq "SELECT password FROM PILOTES WHERE id=$PID")
 check_eq "PL22 jeton lu sur la page" "1" "$([ -n "$T22" ] && echo 1 || echo 0)"
-r=$(curl -s -b "$CJ25" -c "$CJ25" -X POST "$BASE/pages/mon_compte.php?lang=fr" --data-urlencode "old_password=testpw" --data-urlencode "new_password=tmppw12345" --data-urlencode "new_password_confirm=tmppw12345")
-check_in "PL22b changement de mot de passe toujours accepté (sans jeton, comme avant)" "Mot de passe modifié avec succès." "$r"
+r=$(curl -s -b "$CJ25" -c "$CJ25" -X POST "$BASE/pages/mon_compte.php?lang=fr" --data-urlencode "old_password=testpw" --data-urlencode "new_password=tmppw12345" --data-urlencode "new_password_confirm=tmppw12345" --data-urlencode "csrf_token=$T22")
+check_in "PL22b changement de mot de passe accepté avec le jeton de la page" "Mot de passe modifié avec succès." "$r"
 curl -s -b "$CJ25" -c "$CJ25" -o /dev/null -X POST "$BASE/pages/mon_compte.php" --data-urlencode "cancel_reservation_id=$RID22" --data-urlencode "csrf_token=$T22"
 check_eq "PL22c annulation avec la page ouverte avant le changement de mot de passe" "cancelled" "$(sq "SELECT statut FROM RESERVATIONS WHERE id=$RID22")"
 sq "UPDATE PILOTES SET password='$HASH22' WHERE id=$PID"
@@ -3059,6 +3060,92 @@ check_in "TH8 anglais" 'Total flight time: <strong>28 h 20</strong>' "$(fl49 "" 
 check_in "TH9 espagnol" 'Tiempo de vuelo total: <strong>28 h 20</strong>' "$(fl49 "" es)"
 rm -f "$CJ49"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P49; DELETE FROM PILOTES WHERE id=$P49"
+
+echo "== 50. Mon compte : messages d'annulation, jeton CSRF du mot de passe, heures, top 3, temps par type d'avion (23/12/2026) =="
+sq "DELETE FROM PILOTES WHERE callsign='TST50'"
+H50=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TST50',1,'$H50','Compte','Test','tst50@example.invalid',0,1)"
+P50=$(sq "SELECT id FROM PILOTES WHERE callsign='TST50'")
+CJ50=$(mktemp)
+sq "DELETE FROM rate_limits WHERE action='login'"
+curl -s -c "$CJ50" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TST50" --data-urlencode "password=testpw"
+mc50(){ curl -s -b "$CJ50" -c "$CJ50" "$BASE/pages/mon_compte.php?lang=${1:-fr}"; }
+po50(){ local l=$1; shift; curl -s -b "$CJ50" -c "$CJ50" -X POST "$BASE/pages/mon_compte.php?lang=$l" "$@"; }
+r=$(mc50)
+not_in "MC1 pilote sans vol : pas de graphique" 'id="type-chart"' "$r"
+TK50=$(printf '%s' "$r" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"$//')
+check_eq "MC2 le formulaire du mot de passe porte le jeton" "1" "$(printf '%s' "$r" | grep -A2 'class="form-mdp"' | grep -c 'name="csrf_token"')"
+r=$(po50 fr --data-urlencode "old_password=testpw" --data-urlencode "new_password=autrepw123" --data-urlencode "new_password_confirm=autrepw123")
+check_in "MC3 changement de mot de passe sans jeton : refusé" "Le formulaire a expiré" "$r"
+check_eq "MC3b ... mot de passe inchangé" "$H50" "$(sq "SELECT password FROM PILOTES WHERE id=$P50")"
+
+vol50(){ sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE(),$P50,(SELECT id FROM FLOTTE WHERE immat='$1'),'$2','$3',500,400,'10:00','23:00','$4',$5)"; }
+vol50 F-TEST1 "$DEP1" "$ARR1" 10:40:00 0
+vol50 F-TEST1 "$DEP1" "$ARR1" 15:35:00 0
+vol50 F-TEST3 "$DEP1" "$DEP1" 02:05:00 0
+vol50 F-TEST2 "$DEP2" "$ARR2" 07:00:00 1
+r=$(mc50)
+check_in "MC4 heures de vol au format 28 h 20" "28 h 20" "$r"
+check_in "MC5 graphique présent" 'id="type-chart"' "$r"
+check_in "MC5b données du graphique : par type, le plus long d'abord, vol annulé exclu" '[["Cessna 172",94500],["A320neo",7500]]' "$r"
+check_eq "MC6 top aéroports : départs comptés, un vol local compté une fois" "3" "$(printf '%s' "$r" | grep -A2 "data-icao=\"$DEP1\"" | grep -o '[0-9]* vols' | head -1 | cut -d' ' -f1)"
+
+resa50(){ sq "DELETE FROM RESERVATIONS WHERE pilote_id=$P50; INSERT INTO RESERVATIONS (ligne_id,pilote_id,immat,statut) VALUES (99050,$P50,'F-TEST1','reserved')"; sq "SELECT id FROM RESERVATIONS WHERE pilote_id=$P50"; }
+an50(){ po50 "$1" --data-urlencode "cancel_reservation_id=$2" --data-urlencode "csrf_token=$TK50"; }
+R50=$(resa50)
+check_in "MC8 confirmation d'annulation traduite (en)" 'Confirm reservation cancellation?' "$(mc50 en)"
+r=$(an50 fr "$R50")
+check_in "MC9 annulation réussie : message vert" "<div class='message-success'>Réservation annulée." "$r"
+r=$(an50 en "$(resa50)")
+check_in "MC10 annulation réussie en anglais" "<div class='message-success'>Reservation cancelled." "$r"
+r=$(an50 es 999999999)
+check_in "MC11 réservation introuvable, en espagnol, en rouge" "<div class='message-error'>Reserva no encontrada." "$r"
+R50=$(resa50); sq "UPDATE RESERVATIONS SET statut='cancelled' WHERE id=$R50"
+r=$(an50 en "$R50")
+check_in "MC12 réservation déjà annulée : refus traduit" "This reservation can no longer be cancelled." "$r"
+R50=$(resa50)
+sq "DROP TRIGGER IF EXISTS t50; CREATE TRIGGER t50 BEFORE UPDATE ON RESERVATIONS FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='secret-technique-50'"
+r=$(an50 fr "$R50")
+sq "DROP TRIGGER IF EXISTS t50"
+check_in "MC13 erreur de base : message simple" "n&#039;a pas pu être annulée" "$r"
+not_in "MC13b ... sans le message technique" "secret-technique-50" "$r"
+
+r=$(po50 fr --data-urlencode "old_password=testpw" --data-urlencode "new_password=autrepw123" --data-urlencode "new_password_confirm=autrepw123" --data-urlencode "csrf_token=$TK50")
+check_in "MC14 changement de mot de passe avec jeton : accepté" "<div class='message-success'>Mot de passe modifié avec succès." "$r"
+# testeur 23/12 : jetons d'un autre formulaire, page restée ouverte, regroupement « Autres », heures du dernier salaire
+mdp50(){ po50 fr --data-urlencode "old_password=autrepw123" --data-urlencode "new_password=encorepw123" --data-urlencode "new_password_confirm=encorepw123" "$@"; }
+HA50=$(sq "SELECT password FROM PILOTES WHERE id=$P50")
+r=$(mdp50 --data-urlencode "csrf_token[]=x")
+check_in "MC15 jeton envoyé en tableau : refus propre" "Le formulaire a expiré" "$r"
+curl -s -b "$CJ50" -c "$CJ50" -o /dev/null "$BASE/logout.php"
+sq "DELETE FROM rate_limits WHERE action='login'"
+curl -s -b "$CJ50" -c "$CJ50" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TST50" --data-urlencode "password=autrepw123"
+r=$(mdp50 --data-urlencode "csrf_token=$TK50")
+check_in "MC16 page restée ouverte, déconnexion puis reconnexion : ancien jeton refusé" "Le formulaire a expiré" "$r"
+check_eq "MC16b ... mot de passe inchangé" "$HA50" "$(sq "SELECT password FROM PILOTES WHERE id=$P50")"
+TK50=$(printf '%s' "$r" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"$//')
+r=$(mdp50 --data-urlencode "csrf_token=$TK50")
+check_in "MC16c ... et la page réaffichée permet de recommencer" "Mot de passe modifié avec succès." "$r"
+r=$(po50 fr --data-urlencode "old_password=encorepw123" --data-urlencode "new_password=testpw123" --data-urlencode "new_password_confirm=testpw123" --data-urlencode "csrf_token=$TK50")
+check_in "MC16d second changement depuis la page réaffichée (session régénérée)" "Mot de passe modifié avec succès." "$r"
+
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P50; DELETE FROM FLOTTE WHERE immat LIKE 'F-T50%'; DELETE FROM FLEET_TYPE WHERE fleet_type LIKE 'Type50%'"
+for n in A B; do
+  sq "INSERT INTO FLEET_TYPE (fleet_type,cout_horaire,cout_appareil) VALUES ('Type50 <$n>',1,1); INSERT INTO FLOTTE (fleet_type,immat) VALUES (LAST_INSERT_ID(),'F-T50$n')"
+done
+vm50(){ sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH,'%Y-%m-15'),$P50,$1,'$DEP1','$ARR1',500,400,'10:00','23:00','$2',0)"; }
+i=7
+for immat in F-T50A F-TEST1 F-TEST2 F-TEST3 F-TEST4 F-TEST5 F-T50B; do vm50 "(SELECT id FROM FLOTTE WHERE immat='$immat')" "0$i:00:00"; i=$((i-1)); done
+vm50 999999 00:20:00
+sq "INSERT INTO SALAIRES (id_pilote,date_de_paiement,montant) VALUES ($P50,DATE_FORMAT(CURDATE(),'%Y-%m-01'),100)"
+r=$(mc50)
+check_in "MC17 plus de 5 types : les 5 premiers, puis « Autres » (types restants + appareil disparu), nom échappé" '[["Type50 \u003CA\u003E",25200],["Cessna 172",21600],["PA-44 Seminole",18000],["A320neo",14400],["H125",10800],["Autres",12000]]' "$r"
+check_in "MC17b légende : nom de type échappé" 'Type50 &lt;A&gt;</td>' "$r"
+not_in "MC17c ... jamais en HTML brut" 'Type50 <A>' "$r"
+check_eq "MC18b ... 28 h 20 pour le mois payé" "1" "$(printf '%s' "$r" | grep -cF "heures volées :</strong> 28 h 20</p>")"
+sq "DELETE FROM SALAIRES WHERE id_pilote=$P50; DELETE FROM FLOTTE WHERE immat LIKE 'F-T50%'; DELETE FROM FLEET_TYPE WHERE fleet_type LIKE 'Type50%'"
+rm -f "$CJ50"
+sq "DELETE FROM RESERVATIONS WHERE pilote_id=$P50; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P50; DELETE FROM PILOTES WHERE id=$P50"
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

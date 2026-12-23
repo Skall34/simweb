@@ -3,10 +3,12 @@ require_once __DIR__ . '/../includes/require_login.php';
 require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/log_func.php';
 require_once __DIR__ . '/../includes/mot_de_passe.php';
+require_once __DIR__ . '/../includes/format_heures.php';
+require_once __DIR__ . '/../lang.php'; // t() sert avant header.php (libellé « Autres » du graphique)
 
 $id = $_SESSION['user']['id'];
 
-// Jeton CSRF des formulaires « mails » et « annuler la réservation » (un par session, comme reserver_ligne.php)
+// Jeton CSRF des formulaires « mot de passe », « mails » et « annuler la réservation » (un par session, comme reserver_ligne.php)
 if (empty($_SESSION['compte_csrf'])) {
     $_SESSION['compte_csrf'] = bin2hex(random_bytes(32));
 }
@@ -42,15 +44,29 @@ $nb_vols = $stmt->fetchColumn();
 $stmt = $pdo->prepare('SELECT SUM(TIME_TO_SEC(temps_vol)) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = ? AND annule = 0');
 $stmt->execute([$id]);
 $total_sec = (int)$stmt->fetchColumn();
-$heures = $total_sec / 3600;
+
+// Temps de vol par type d'avion (camembert) : les 5 premiers, le reste en « Autres »
+$stmt = $pdo->prepare('SELECT ft.fleet_type, SUM(TIME_TO_SEC(c.temps_vol)) AS secondes FROM CARNET_DE_VOL_GENERAL c LEFT JOIN FLOTTE f ON c.appareil_id = f.id LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id WHERE c.pilote_id = ? AND c.annule = 0 GROUP BY ft.fleet_type HAVING secondes > 0 ORDER BY secondes DESC');
+$stmt->execute([$id]);
+$temps_types = [];
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $i => $ligne) {
+    if ($i < 5 && $ligne['fleet_type'] !== null) {
+        $temps_types[] = [$ligne['fleet_type'], (int)$ligne['secondes']];
+    } else {
+        $autres = ($autres ?? 0) + (int)$ligne['secondes'];
+    }
+}
+if (!empty($autres)) {
+    $temps_types[] = [t('account_type_others'), $autres];
+}
 // Recettes rapportées
 $stmt = $pdo->prepare('SELECT SUM(cout_vol) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = ? AND annule = 0');
 $stmt->execute([$id]);
 $recettes = (float)$stmt->fetchColumn();
 
-// 3 aéroports les plus fréquentés avec ident
-$stmt = $pdo->prepare('SELECT c.destination, COUNT(*) as freq, a.ident FROM CARNET_DE_VOL_GENERAL c LEFT JOIN AEROPORTS a ON c.destination = a.ident WHERE c.pilote_id = ? AND c.annule = 0 GROUP BY c.destination ORDER BY freq DESC LIMIT 3');
-$stmt->execute([$id]);
+// 3 aéroports les plus fréquentés : départs et arrivées, un vol local ne compte qu'une fois
+$stmt = $pdo->prepare('SELECT v.icao, COUNT(DISTINCT v.id) AS freq FROM (SELECT id, depart AS icao FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = ? AND annule = 0 UNION ALL SELECT id, destination FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = ? AND annule = 0) v WHERE v.icao <> \'\' GROUP BY v.icao ORDER BY freq DESC, v.icao LIMIT 3');
+$stmt->execute([$id, $id]);
 $aeroports = $stmt->fetchAll();
 
 // Changement de mot de passe
@@ -59,7 +75,9 @@ if (isset($_POST['old_password'], $_POST['new_password'], $_POST['new_password_c
     $old = $_POST['old_password'];
     $new = $_POST['new_password'];
     $new_confirm = $_POST['new_password_confirm'];
-    if ($new !== $new_confirm) {
+    if (!$csrfCompteOk) {
+        $message = 'account_error_csrf';
+    } elseif ($new !== $new_confirm) {
         $message = 'account_password_mismatch';
     } elseif (mot_de_passe_trop_court($new)) {
         $message = 'password_too_short';
@@ -106,10 +124,10 @@ if (isset($_POST['cancel_reservation_id']) && !$csrfCompteOk) {
         $r = $chk->fetch(PDO::FETCH_ASSOC);
         if (!$r) {
             $pdo->rollBack();
-            $message = 'Réservation introuvable.';
+            $message = 'account_reservation_not_found';
         } elseif ($r['statut'] !== 'reserved' && $r['statut'] !== 'in_flight') {
             $pdo->rollBack();
-            $message = 'La réservation ne peut pas être annulée (statut).';
+            $message = 'account_reservation_bad_status';
         } else {
             // annule la réservation
             $upd = $pdo->prepare("UPDATE RESERVATIONS SET statut = 'cancelled' WHERE id = ?");
@@ -120,12 +138,12 @@ if (isset($_POST['cancel_reservation_id']) && !$csrfCompteOk) {
                 $free->execute([$r['immat']]);
             }
             $pdo->commit();
-            $message = 'Réservation annulée.';
+            $message = 'account_reservation_cancelled';
                 logMsg("Pilote {$id} a annulé la réservation id={$res_id} immat=" . ($r['immat'] ?? ''), __DIR__ . '/../scripts/logs/reservations.log');
         }
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
-        $message = 'Erreur lors de l\'annulation : ' . $e->getMessage();
+        $message = 'account_reservation_cancel_error';
             logMsg('Erreur annulation reservation: ' . $e->getMessage(), __DIR__ . '/../scripts/logs/reservations.log');
     }
 }
@@ -144,7 +162,7 @@ include __DIR__ . '/../includes/menu_logged.php';
     <?php
     if ($message) {
         $texte = t($message, ['min' => MOT_DE_PASSE_LONGUEUR_MIN]);
-        $isSuccess = strpos($texte, t('account_success_keyword')) !== false;
+        $isSuccess = in_array($message, ['account_password_changed', 'account_reservation_cancelled'], true);
         echo "<div class='" . ($isSuccess ? 'message-success' : 'message-error') . "'>" . htmlspecialchars($texte, ENT_QUOTES) . "</div>";
     }
     if ($messageMails) {
@@ -210,6 +228,7 @@ include __DIR__ . '/../includes/menu_logged.php';
             <div class="compte-section">
                 <h3><?= t('account_change_password_title') ?></h3>
                 <form method="post" class="form-mdp">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfCompte) ?>">
                     <div class="form-row">
                         <label for="old_password"><?= t('account_label_old_password') ?></label>
                         <input type="password" name="old_password" id="old_password" required>
@@ -261,7 +280,6 @@ include __DIR__ . '/../includes/menu_logged.php';
                         $stmt->execute([$id, $start_prev . ' 00:00:00', $end_prev . ' 23:59:59']);
                         $row = $stmt->fetch(PDO::FETCH_ASSOC);
                         $total_secs = isset($row['total_secs']) ? (int)$row['total_secs'] : 0;
-                        $heures_salaire = $total_secs / 3600;
                         $payload_salaire = isset($row['payload_sum']) ? (float)$row['payload_sum'] : 0.0;
                 ?>
                 <div class="compte-infos">
@@ -274,7 +292,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                         }
                     ?></p>
                     <p><strong><?= t('account_label_salary_amount') ?></strong> <?= number_format($dernier_salaire['montant'], 2, ',', ' ') ?> €</p>
-                    <p><strong><?= t('account_label_salary_hours') ?></strong> <?= number_format($heures_salaire, 2, ',', ' ') ?> h</p>
+                    <p><strong><?= t('account_label_salary_hours') ?></strong> <?= format_heures($total_secs) ?></p>
                     <p><strong><?= t('account_label_salary_payload') ?></strong> <?= number_format($payload_salaire, 2, ',', ' ') ?> kg</p>
                 </div>
                 <?php else: ?>
@@ -288,7 +306,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                 <h3><?= t('account_flight_stats_title') ?></h3>
                 <div class="compte-infos">
                     <p><strong><?= t('account_label_nb_flights') ?></strong> <?= $nb_vols ?></p>
-                    <p><strong><?= t('account_label_nb_hours') ?></strong> <?= $heures ? number_format($heures, 2, ',', ' ') : '0,00' ?> h</p>
+                    <p><strong><?= t('account_label_nb_hours') ?></strong> <?= format_heures($total_sec) ?></p>
                     <p><strong><?= t('account_label_revenue') ?></strong> <?= $recettes ? number_format($recettes, 2, ',', ' ') : '0,00' ?> €</p>
                 </div>
             </div>
@@ -297,14 +315,32 @@ include __DIR__ . '/../includes/menu_logged.php';
                 <h3><?= t('account_top3_airports_title') ?></h3>
                 <ol class="inline-ul-margin">
                     <?php foreach ($aeroports as $aero): ?>
-                        <li>
-                            <?= htmlspecialchars($aero['destination']) ?>
+                        <li data-icao="<?= htmlspecialchars($aero['icao']) ?>">
+                            <?= htmlspecialchars($aero['icao']) ?>
                             - <?= $aero['freq'] ?> <?= t('account_label_flights') ?>
                         </li>
                     <?php endforeach; ?>
                 </ol>
             </div>
         </div>
+
+        <?php if ($temps_types): ?>
+        <div class="account-side">
+            <div class="compte-section">
+                <h3><?= t('account_type_chart_title') ?></h3>
+                <div class="type-chart-box"><canvas id="type-chart"></canvas></div>
+                <table class="type-chart-legend">
+                    <?php $total_types = array_sum(array_column($temps_types, 1)); ?>
+                    <?php foreach ($temps_types as $i => [$nom, $secondes]): ?>
+                        <tr title="<?= htmlspecialchars(format_heures($secondes)) ?>">
+                            <td><span class="type-dot type-dot-<?= $i ?>"></span><?= htmlspecialchars($nom) ?></td>
+                            <td><?= round($secondes * 100 / $total_types) ?> %</td>
+                        </tr>
+                    <?php endforeach; ?>
+                </table>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 </main>
 
@@ -317,10 +353,30 @@ document.addEventListener('DOMContentLoaded', function(){
     var forms = document.querySelectorAll('.form-cancel-reservation');
     forms.forEach(function(f){
         f.addEventListener('submit', function(e){
-            if (!confirm('Confirmer l\'annulation de la réservation ?')) {
+            if (!confirm(<?= json_encode(t('account_confirm_cancel_reservation'), JSON_HEX_TAG | JSON_HEX_APOS) ?>)) {
                 e.preventDefault();
             }
         });
     });
 });
 </script>
+<?php if ($temps_types): ?>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    var types = <?= json_encode($temps_types, JSON_HEX_TAG) ?>;
+    var canvas = document.getElementById('type-chart');
+    if (!window.Chart || !canvas) return;
+    // mêmes couleurs que les pastilles de la légende (classes .type-dot-N)
+    var couleurs = Array.prototype.map.call(document.querySelectorAll('.type-dot'), function (d) {
+        return getComputedStyle(d).backgroundColor;
+    });
+    var heures = function (s) { return Math.floor(s / 3600) + ' h ' + String(Math.floor(s % 3600 / 60)).padStart(2, '0'); };
+    new Chart(canvas, {
+        type: 'doughnut',
+        data: { labels: types.map(function (t) { return t[0]; }), datasets: [{ data: types.map(function (t) { return t[1]; }), backgroundColor: couleurs, borderColor: '#f9f9f9', borderWidth: 2, hoverOffset: 6 }] },
+        options: { maintainAspectRatio: false, cutout: '65%', layout: { padding: 4 }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return ' ' + heures(c.raw); } } } } }
+    });
+})();
+</script>
+<?php endif; ?>
