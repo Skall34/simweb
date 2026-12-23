@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
     <?php afficherCoefficientMission(); ?>
     <h1 style="text-align:center;color:#1a3552;margin-top:24px;margin-bottom:18px;">Vols réguliers</h1>
    
-    <section style="max-width:1100px;margin:0 auto 32px auto;font-size:1.05em;line-height:1.6;background:#f7fbff;padding:26px 28px;border-radius:12px;box-shadow:0 6px 18px rgba(10,30,60,0.06);">
+    <section style="max-width:1100px;margin:0 auto 32px auto;font-size:1.05em;line-height:1.6;background:var(--fond-carte);padding:26px 28px;border-radius:12px;box-shadow:0 6px 18px rgba(10,30,60,0.06);">
         <h2 style="color:#1a3552;margin-bottom:8px;">Vols réguliers — mode d'emploi</h2>
 
         <div style="background:#fff3cd;border:1px solid #f0ad4e;color:#856404;padding:12px;border-radius:6px;margin-bottom:12px;"> 
@@ -40,7 +40,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
                 </ul>
             </div>
 
-            <aside style="background:#fff;padding:14px;border-radius:8px;border:1px solid rgba(0,0,0,0.06);box-shadow:0 2px 8px rgba(0,0,0,0.03);">
+            <aside style="background:var(--fond-carte);padding:14px;border-radius:8px;border:1px solid rgba(0,0,0,0.06);box-shadow:0 2px 8px rgba(0,0,0,0.03);">
                 <h4 style="margin-top:0;color:#0b3460;">Rappel</h4>
                 <p style="margin:6px 0;color:#333;font-size:0.98em;">Si vous ne consommez pas la réservation, l'appareil est libéré automatiquement après 24 heures.</p>
             </aside>

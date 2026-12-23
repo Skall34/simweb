@@ -10,7 +10,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <!-- Ajoutez une image ici si nécessaire -->
         <img src="/assets/images/circuit_alpages.png" alt="Circuit Des Alpages" style="max-width:600px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
     </div>
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Description de la mission</h2>
         <p>Bienvenue sur la mission <strong>Circuit Des Alpages</strong> !</p>
         <p>Partez pour une aventure aérienne inoubliable à travers les Alpes du Sud ! Cette balade en hélicoptère vous emmènera depuis Aix-les-Bains, 
@@ -25,7 +25,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <iframe src="https://www.google.com/maps/d/embed?mid=1hzf6AWy7kbru-0O9EeaMoiCoRGi7kIY&ehbc=2E312F&noprof=1" width="640" height="480"></iframe>
         </div> 
         </section>
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Informations complémentaires</h2>
         <p>Ajoutez ici des informations sur les sceneries, les liens utiles, les instructions spécifiques, etc.</p>
         <!-- Exemple de liste de liens

@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
     <?php afficherCoefficientMission(); ?>
     <h1 style="text-align:center;color:#1a3552;margin-top:24px;margin-bottom:18px;">🚖 Taxi Aérien</h1>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">À propos de cette mission</h2>
         <p>La mission <strong>Taxi Aérien</strong> consiste à transporter des passagers fortunés en petits et moyens porteurs. Ces clients recherchent un service rapide et personnalisé, sans pour autant recourir à l'affrètement d'un jet privé.</p>
         <p>Pensez hommes d'affaires pressés, familles aisées en déplacement, ou cadres supérieurs rejoignant une réunion importante dans une ville mal desservie par les lignes commerciales.</p>
@@ -24,7 +24,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p style="margin-bottom:0;font-style:italic;">💡 Mission idéale pour rentabiliser vos petits et moyens porteurs !</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Appareils recommandés</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em; line-height:1.8;">
             <li><strong>Monomoteurs</strong> : Cessna 208 Caravan, Pilatus PC-12</li>
@@ -35,7 +35,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p style="margin-top:15px;color:#666;font-style:italic;">Évitez les gros porteurs : vos clients Taxi veulent de l'intimité, pas un vol de ligne !</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Exemples de missions Taxi</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em; line-height:1.8;">
             <li>Paris Le Bourget → Genève pour un banquier suisse</li>

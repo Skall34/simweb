@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php include __DIR__ . '/../includes/header.php'; ?>
 <?php include __DIR__ . '/../includes/menu_logged.php'; ?>
 <main>
-    <div class="container" style="max-width:600px;margin:40px auto;background:#fff;padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
+    <div class="container" style="max-width:600px;margin:40px auto;background:var(--fond-carte);padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
         <h2 style="text-align:center;"><?= t('simulation_title') ?></h2>
         <form method="post" style="margin-top:32px;">
             <label for="avion_id"><b><?= t('simulation_avion') ?> :</b></label>

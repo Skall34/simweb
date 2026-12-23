@@ -178,7 +178,7 @@ if (isset($_GET['edit'])) {
         </form>
     </div>
 
-    <aside style="min-width:900px;max-width:1800px;margin-left:40px;margin-right:auto;background:#f7fbff;border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,0.04);padding:18px 16px 12px 16px;align-self:center;">
+    <aside style="min-width:900px;max-width:1800px;margin-left:40px;margin-right:auto;background:var(--fond-carte);border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,0.04);padding:18px 16px 12px 16px;align-self:center;">
         <h3 style="margin-top:0;margin-bottom:12px;font-size:1.1em;color:#0066cc;"><?= t('admin_fleet_type_existing_title') ?></h3>
         <?php
         $total = count($fleetTypes);

@@ -335,7 +335,7 @@ include __DIR__ . '/../includes/menu_logged.php';
         </div>
         <?php endif; ?>
         <!-- Carte regroupant tous les aéroports visités -->
-        <div style="margin-top:24px;padding:12px;background:#fff;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.04);">
+        <div style="margin-top:24px;padding:12px;background:var(--fond-carte);border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.04);">
             <h3 style="margin:6px 0 12px;"><?= t('flights_map_title') ?></h3>
             <div id="flights-map" style="width:100%;height:420px;border:1px solid #e6e6e6;border-radius:6px;"></div>
         </div>

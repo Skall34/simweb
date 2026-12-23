@@ -205,7 +205,7 @@ try {
         </thead>
         <tbody class="table-skywings" >
         <?php foreach ($vols as $i => $vol):
-            $pirep_complet = $vol['pirep_maintenance'];
+            $pirep_complet = $vol['pirep_maintenance'] ?? '';
             $pirep_court = mb_strimwidth($pirep_complet, 0, 13, '...');
             $date_formatee = date("d-m-Y", strtotime($vol['date_vol']));
             // Préparer les données pour le popup (JSON encodé, puis échappé)
@@ -265,8 +265,8 @@ try {
                     }
                     ?>
                 </td>
-                <td class="col-mission" title="<?php echo htmlspecialchars($vol['mission_libelle']); ?>">
-                    <?php echo mb_strimwidth($vol['mission_libelle'], 0, 11, '...'); ?>
+                <td class="col-mission" title="<?php echo htmlspecialchars($vol['mission_libelle'] ?? ''); ?>">
+                    <?php echo mb_strimwidth($vol['mission_libelle'] ?? '', 0, 11, '...'); ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -312,7 +312,7 @@ try {
     justify-content: center;
 }
 .vol-modal-content {
-    background: #fff;
+    background: var(--fond-carte);
     padding: 24px 32px;
     border-radius: 10px;
     min-width: 320px;

@@ -81,7 +81,7 @@ require_once __DIR__ . '/mission_coefficient.php';
                 $url = '/pages/missions/' . rawurlencode($nomFichier) . '.php';
                 $label = isset($missionLabels[$mission]) ? $missionLabels[$mission] : htmlspecialchars($mission);
                 if ($isInactive) {
-                    echo '<a href="#" style="color:#b0b0b0;pointer-events:none;cursor:default;background:#f6f6f6;">' . $label . '</a>';
+                    echo '<a href="#" style="color:#b0b0b0;pointer-events:none;cursor:default;background:var(--fond-carte);">' . $label . '</a>';
                 } else {
                     echo '<a href="' . $url . '">' . $label . '</a>';
                 }

@@ -25,7 +25,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p style="margin-bottom:0;font-style:italic;">💡 Mission idéale pour maximiser vos profits si vous avez les appareils adaptés !</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fafaf5;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#3c4a2a;">Types de missions</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em; line-height:1.8;">
             <li><strong>Transport de troupes</strong> : rotation de personnels vers/depuis les bases</li>
@@ -36,7 +36,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         </ul>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fafaf5;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#3c4a2a;">Appareils recommandés</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em; line-height:1.8;">
             <li><strong>Cargo tactiques</strong> : C-130 Hercules, C-160 Transall, A400M</li>

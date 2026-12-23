@@ -9,7 +9,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
     <div style="display:flex;justify-content:center;margin-bottom:24px;gap:24px;flex-wrap:wrap;">
         <img src="/assets/images/aeropostale.jpg" alt="Vol libre monde" style="max-width:420px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
     </div>
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Mission : Aéropostale</h2>
         <p>
             Revivez l'aventure que nos anciens ont vécus.<br><br>
@@ -26,7 +26,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <iframe src="https://www.google.com/maps/d/embed?mid=1fJea97aqul-gysC0NyCZs2KWh3xPsS4&ehbc=2E312F&noprof=1" width="640" height="480" style="border:0;"></iframe>
         </div>
     </section>
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Pour aller plus loin</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em;">
             <li><a href="https://fr.wikipedia.org/wiki/Compagnie_g%C3%A9n%C3%A9rale_a%C3%A9ropostale" target="_blank" style="color:#1565c0;font-weight:600;text-decoration:underline;">Page wikipedia</a></li>

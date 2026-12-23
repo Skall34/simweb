@@ -12,7 +12,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <img src="/assets/images/OPLINER_1.jpg" alt="Liner international" style="max-width:420px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
         <img src="/assets/images/OPLINER_2.jpg" alt="Carte du monde" style="max-width:820px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
     </div>
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Mission : Transport international</h2>
         <p>
             Transportez du fret ou des passagers entre n'importe quels aéroports du monde, avec l'appareil de votre choix.<br>
@@ -26,7 +26,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li>Recette calculée selon poids, durée et qualité du vol</li>
         </ul>
     </section>
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Pour aller plus loin</h2>
         <p>Quelques ressources utiles :</p>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em;">

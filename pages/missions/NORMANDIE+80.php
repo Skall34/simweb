@@ -10,7 +10,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <img src="/assets/images/Normandie_1.jpg" alt="Plages du Débarquement" style="max-width:420px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
         <img src="/assets/images/Normandie_2.jpg" alt="Cérémonie 80 ans" style="max-width:420px;width:100%;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
     </div>
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Mission commémorative : 80 ans du Débarquement</h2>
         <p>
             En juin 2024, la Normandie célèbre le 80<sup>ème</sup> anniversaire du Débarquement allié du 6 juin 1944.<br>
@@ -24,7 +24,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
             <li>Participation libre à la cérémonie aérienne virtuelle</li>
         </ul>
     </section>
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Pour aller plus loin</h2>
         <p>Quelques ressources pour préparer votre vol et en savoir plus :</p>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em;">

@@ -21,7 +21,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 
     </div>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
 
         <h2 style="color:#1a3552;">Description de la mission</h2>
 
@@ -39,7 +39,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
 
         <!--
         <h2 style="color:#1a3552;">Informations complémentaires</h2>

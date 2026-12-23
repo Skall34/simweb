@@ -120,7 +120,7 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
 }
 ?>
 <main>
-    <div class="container" style="max-width:700px;margin:40px 0 40px 0;background:#fff;padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
+    <div class="container" style="max-width:700px;margin:40px 0 40px 0;background:var(--fond-carte);padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
         <h2 style="text-align:left;color:#1a3552;margin-bottom:28px;"><?= t('admin_variables_title') ?></h2>
         <?php if ($message): ?>
             <div style="margin-bottom:18px;color:#1a3552;background:#eaf2fb;padding:10px 16px;border-radius:6px;">

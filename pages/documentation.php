@@ -6,7 +6,7 @@ require_once __DIR__ . '/../includes/db_connect.php';
 require_once __DIR__ . '/../includes/header.php';
 require_once __DIR__ . '/../includes/menu_logged.php';
 ?>
-    <div class="container" style="max-width:900px;margin:40px auto;background:#fff;padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
+    <div class="container" style="max-width:900px;margin:40px auto;background:var(--fond-carte);padding:32px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);">
         <h1 style="text-align:center;color:#2c3e50;margin-bottom:32px;"><?= t('documentation_title') ?></h1>
         <section>
             <h2><?= t('documentation_section_general_title') ?></h2>
@@ -49,7 +49,7 @@ require_once __DIR__ . '/../includes/menu_logged.php';
             echo '<th style="padding:4px 8px;">' . t('documentation_section_missions_table_libelle') . '</th><th style="padding:4px 8px;">' . t('documentation_section_missions_table_majoration') . '</th><th style="padding:4px 8px;">' . t('documentation_section_missions_table_types') . '</th><th style="padding:4px 8px;">' . t('documentation_section_missions_table_active') . '</th>';
             echo '</tr>';
             foreach ($missions as $m) {
-                echo '<tr style="background:#fff;">';
+                echo '<tr style="background:var(--fond-carte);">';
                 echo '<td style="padding:3px 8px;">' . htmlspecialchars($m['libelle']);
                 if ((int)($m['est_controle'] ?? 0) === 1) {
                     echo ' <span class="badge-controle">' . t('documentation_section_missions_table_controle') . '</span>';

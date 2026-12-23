@@ -9,7 +9,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 <main>
     <?php afficherCoefficientMission(); ?>
     <h1 style="text-align:center;color:#1a3552;margin-top:24px;margin-bottom:18px;">La Grèce</h1>
-    <section style="max-width:700px;margin:0 auto 24px auto;font-size:1.13em;line-height:1.6;background:#fafdff;padding:20px 28px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.05);">
+    <section style="max-width:700px;margin:0 auto 24px auto;font-size:1.13em;line-height:1.6;background:var(--fond-carte);padding:20px 28px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.05);">
         Parcourez la Grèce à partir de petits avions ou bien d'hélicoptères sur des étapes courtes d'une moyenne de 50nm. Voyagez d'île en île pour découvrir des paysages extraordinaires.<br><br>
         D'une superficie de 131 957 km² pour un peu moins de onze millions d'habitants, le pays partage des frontières terrestres avec l’Albanie, la Macédoine du Nord, la Bulgarie et la Turquie et des frontières maritimes avec Chypre, l'Albanie, l'Italie, la Libye, l'Égypte et la Turquie (cette dernière est la source du contentieux gréco-turc en mer Égée). La mer Adriatique à Corfou (côte septentrionale uniquement), la mer Ionienne à l'ouest, la mer Méditerranée au sud (golfe de Laconie et Sud de l'arc égéen) et la mer Égée à l'est, encadrent le pays. Le cinquième de son territoire est constitué de plus de 9 000 îles et îlots, près de 200 étant habités. De plus, 80 % de son territoire est constitué de montagnes. La plus haute est le mont Olympe qui culmine à 2 917 m.
     </section>

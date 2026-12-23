@@ -217,7 +217,7 @@ include __DIR__ . '/../includes/menu_logged.php';
 }
 
 .table-wrapper {
-    background: white;
+    background: var(--fond-carte);
     border-radius: 12px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.08);
     overflow: hidden;
@@ -249,7 +249,7 @@ include __DIR__ . '/../includes/menu_logged.php';
 }
 
 .rapport-table tbody tr:hover {
-    background: #f7fafc;
+    background: var(--fond-carte);
 }
 
 .rapport-table td {

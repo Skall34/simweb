@@ -3148,5 +3148,19 @@ sq "DELETE FROM SALAIRES WHERE id_pilote=$P50; DELETE FROM FLOTTE WHERE immat LI
 rm -f "$CJ50"
 sq "DELETE FROM RESERVATIONS WHERE pilote_id=$P50; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P50; DELETE FROM PILOTES WHERE id=$P50"
 
+echo "== 51. Fonds gris perle sur toutes les pages : plus de blanc écrit en dur (23/12/2026) =="
+BL51='background(-color)?: *(#ffffff|#fff|white|#f7fbff|#fafdff|#fafaf5|#f7fafc|#f9f9f9|#f8f9fa|#f4f6f8|#f4f8fb|#f8faff|#f7f7fa|#f5f5f5|#f6f6f6)\b'
+r=$(grep -rniE "$BL51" ../css/styles.css ../pages ../admin ../index.php ../login.php ../includes/menu_logged.php ../includes/menu_guest.php ../includes/flight_details_table.php | grep -vE -- '--fond-' | head -5)
+check_eq "FG1 aucun fond blanc ou blanchâtre écrit en dur (feuille de style et pages)" "" "$r"
+r=$(curl -s "$BASE/css/styles.css")
+check_in "FG2 teinte de la page définie" '--fond-page:#dfe3e8' "$r"
+check_in "FG3 teinte du contenu définie" '--fond-contenu:#eef0f3' "$r"
+check_in "FG4 teinte des cadres définie" '--fond-carte:#f7f8f9' "$r"
+CJ51=$(mktemp); sq "DELETE FROM rate_limits WHERE action='login'"
+curl -s -c "$CJ51" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE(),(SELECT id FROM PILOTES WHERE callsign='TEST01'),(SELECT id FROM FLOTTE WHERE immat='F-TEST1'),'$DEP1','$ARR1',500,400,'23:58','23:59','00:01:00',0)"
+not_in "FG5 Carnet de vol : vol sans commentaire ni mission, aucune alerte PHP" 'Deprecated' "$(curl -s -b "$CJ51" "$BASE/pages/tableau_vols.php?lang=fr")"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE heure_depart='23:58' AND heure_arrivee='23:59'"; rm -f "$CJ51"
+
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

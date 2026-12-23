@@ -143,7 +143,7 @@ function humanize_key($key) {
 
 ?>
 <main>
-    <div class="container" style="max-width:900px;margin:24px auto;background:#fff;padding:28px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+    <div class="container" style="max-width:900px;margin:24px auto;background:var(--fond-carte);padding:28px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;margin-bottom:18px;"><?= t('admin_config_title') ?></h2>
         <div style="margin-bottom:12px;color:#856404;background:#fff3cd;padding:10px 14px;border-radius:6px;">
             <?= htmlspecialchars(t('admin_config_warning')) ?>

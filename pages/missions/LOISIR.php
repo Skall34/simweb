@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
     <?php afficherCoefficientMission(); ?>
     <h1 style="text-align:center;color:#1a3552;margin-top:24px;margin-bottom:18px;">✈️ Vols Loisir</h1>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">À propos de cette mission</h2>
         <p>La mission <strong>Loisir</strong> est dédiée aux vols de plaisance : balades, découvertes, vols touristiques ou tout simplement le plaisir de voler sans contrainte commerciale.</p>
         <p>Contrairement aux missions de transport de passagers ou de fret, les vols loisir ne génèrent pas de revenus pour la compagnie. C'est normal : vous volez pour le plaisir, pas pour le business !</p>
@@ -24,7 +24,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p style="margin-bottom:0;font-style:italic;">💡 Utilisez cette mission avec parcimonie si la balance de la compagnie est fragile !</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
         <h2 style="color:#1a3552;">Quand utiliser cette mission ?</h2>
         <ul style="list-style:disc inside; padding-left:20px; font-size:1.08em; line-height:1.8;">
             <li>Vol de découverte d'une région ou d'un appareil</li>

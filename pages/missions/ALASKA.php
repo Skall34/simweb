@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
 <main>
     <?php afficherCoefficientMission(); ?>
     <h1 style="text-align:center;color:#1a3552;margin-top:24px;margin-bottom:18px;">Mission Tour de l'Alaska</h1>
-    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;font-size:1.15em;line-height:1.6;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Description de la mission</h2>
         <p>Vous avez à votre disposition le plan de vol LittleNavMap, ainsi qu'un fichier Excel pour préparer vos vols.<br>
         Certaines étapes peuvent peut-être être regroupées sur une même soirée (voir le fichier Excel).</p>
@@ -25,7 +25,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         </div>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);line-height:1.6;">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);line-height:1.6;">
         <h2 style="color:#1a3552;">Avions préconisés</h2>
         <ul style="list-style:disc inside;padding-left:20px;">
             <li><strong>DC3</strong> : à conserver pour les grosses livraisons vers des pistes suffisamment longues. Sa grande cabine reste un avantage considérable.</li>
@@ -35,13 +35,13 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p>Mais tout autre type d'avion est à votre choix : aucune obligation, chacun est libre.</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);line-height:1.6;">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);line-height:1.6;">
         <h2 style="color:#1a3552;">Gestion du carburant</h2>
         <p>Pour ceux qui utiliseront le DC3/C47 classique, attention à la gestion du carburant : toutes les escales ne disposent pas de 100LL. Il faudra parfois limiter la charge marchande pour embarquer l'essence nécessaire aux étapes suivantes, et/ou prendre de l'essence dans des fûts utilisés uniquement au sol pour refaire le plein.</p>
         <p>Deux fûts de 55 US gallons (150 kg d'essence) sont à disposition dans les escales, soit environ <strong>740 lb (336 kg)</strong> fûts compris (pleins). C'est donc environ 740 lb de fret commercial en moins si vous embarquez les deux fûts pleins. Un fût vide pèse 18 kg : un fût plein représente donc 150 + 18 = 168 kg de charge.</p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);line-height:1.6;">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.04);line-height:1.6;">
         <h2 style="color:#1a3552;">Objectif</h2>
         <p>Transporter le maximum de fret dans des contrées éloignées de l'Alaska, en gardant à l'esprit qu'on ne peut se ravitailler que dans les stations disposant d'Avgas ou de kérosène. Là où ce n'est pas possible, il faut diminuer la charge marchande pour emporter le carburant nécessaire à l'étape suivante, à moins de le prendre dans les fûts.</p>
         <p>On cumule les charges marchandes transportées : l'objectif est de transporter le plus de fret possible sans consommer trop de carburant ! Chacun peut établir un ratio entre le gain par kg transporté et le coût du carburant consommé, en fonction de l'avion utilisé.</p>
@@ -50,7 +50,7 @@ require_once __DIR__ . '/../../includes/menu_logged.php';
         <p><strong>À vos calculs...</strong></p>
     </section>
 
-    <section style="max-width:700px;margin:0 auto 32px auto;background:#f7fbff;padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
+    <section style="max-width:700px;margin:0 auto 32px auto;background:var(--fond-carte);padding:24px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
         <h2 style="color:#1a3552;">Liens utiles</h2>
         <ul style="list-style:disc inside;padding-left:20px;font-size:1.08em;line-height:1.6;">
             <li style="margin-bottom:10px;"><a href="https://weathercams.faa.gov/map/-153.49781,67.4783,-146.46656,68.77541/station/PAKP/details/station" target="_blank" rel="noopener" style="color:#1a3552;font-weight:bold;text-decoration:underline;">FAA Weather Cams</a> : indispensable pour connaître l'état du terrain de destination, notamment la visibilité (le METAR ne suffit souvent pas).</li>
