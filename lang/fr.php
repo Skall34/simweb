@@ -881,6 +881,8 @@ return [
         'flights_reset_button' => 'Réinitialiser',
         'flights_no_results' => 'Aucun vol trouvé pour ce pilote.',
         'flights_filter_results' => 'vol(s) trouvé(s) avec ce filtre.',
+        'flights_total_hours' => 'Temps de vol total :',
+        'flights_filter_hours' => 'Temps de vol avec ce filtre :',
         'flights_table_date' => 'Date vol',
         'flights_table_immat' => 'Immat',
         'flights_table_fleet_type' => 'Fleet Type',

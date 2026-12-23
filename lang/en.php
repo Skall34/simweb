@@ -882,6 +882,8 @@ return [
     'flights_reset_button' => 'Reset',
     'flights_no_results' => 'No flights found for this pilot.',
     'flights_filter_results' => 'flight(s) found with this filter.',
+    'flights_total_hours' => 'Total flight time:',
+    'flights_filter_hours' => 'Flight time with this filter:',
     'flights_table_date' => 'Flight date',
     'flights_table_immat' => 'Registration',
     'flights_table_fleet_type' => 'Fleet Type',

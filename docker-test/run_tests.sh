@@ -3029,5 +3029,36 @@ cl48
 sq "DELETE FROM password_resets WHERE email LIKE '%48@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've48%@example.invalid'"
 
 
+echo "== 49. Mes vols : total des heures de vol, global et selon les filtres (23/12/2026) =="
+sq "DELETE FROM PILOTES WHERE callsign='TST49'"
+H49=$(php -r "echo password_hash('testpw', PASSWORD_DEFAULT);")
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('TST49',1,'$H49','Heures','Test','tst49@example.invalid',0,1)"
+P49=$(sq "SELECT id FROM PILOTES WHERE callsign='TST49'")
+vol49(){ sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,destination,fuel_depart,fuel_arrivee,heure_depart,heure_arrivee,temps_vol,annule) VALUES (CURDATE(),$P49,(SELECT id FROM FLOTTE WHERE immat='$1'),'$DEP1','$ARR1',500,400,'10:00','23:00',$2,$3)"; }
+vol49 F-TEST1 "'10:40:00'" 0
+vol49 F-TEST1 "'15:35:30'" 0
+vol49 F-TEST3 "'02:05:00'" 0
+vol49 F-TEST3 NULL 0
+vol49 F-TEST1 "'07:00:00'" 1
+CJ49=$(mktemp)
+sq "DELETE FROM rate_limits WHERE action='login'"
+curl -s -c "$CJ49" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TST49" --data-urlencode "password=testpw"
+fl49(){ curl -s -b "$CJ49" "$BASE/pages/flights.php?lang=${2:-fr}&$1"; }
+r=$(fl49 "")
+check_in "TH1 titre : nombre de vols et total des heures (vol annulé exclu)" 'Mes vols (4)' "$r"
+check_in "TH2 total général 28 h 20 (au-delà de 24 h)" 'Temps de vol total : <strong>28 h 20</strong>' "$r"
+not_in "TH3 sans filtre : pas de ligne de résultat filtré" 'trouvé(s) avec ce filtre' "$r"
+r=$(fl49 "fleetType=Cessna+172")
+check_in "TH4 filtre type d'avion seul : nombre de vols affiché" '2 vol(s) trouvé(s) avec ce filtre' "$r"
+check_in "TH5 filtre type d'avion : total de ce type" 'Temps de vol avec ce filtre : <strong>26 h 15</strong>' "$r"
+r=$(fl49 "immat=F-TEST3")
+check_in "TH6 filtre immatriculation : total (vol sans durée compté 0)" 'Temps de vol avec ce filtre : <strong>2 h 05</strong>' "$r"
+r=$(fl49 "fleetType=H125")
+check_in "TH7 filtre sans résultat : 0 h 00" 'Temps de vol avec ce filtre : <strong>0 h 00</strong>' "$r"
+check_in "TH8 anglais" 'Total flight time: <strong>28 h 20</strong>' "$(fl49 "" en)"
+check_in "TH9 espagnol" 'Tiempo de vuelo total: <strong>28 h 20</strong>' "$(fl49 "" es)"
+rm -f "$CJ49"
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P49; DELETE FROM PILOTES WHERE id=$P49"
+
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

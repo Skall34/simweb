@@ -49,6 +49,7 @@ SELECT
   c.heure_depart,
   c.heure_arrivee,
   c.note_du_vol,
+  TIME_TO_SEC(c.temps_vol) AS flight_seconds,
     m.libelle AS mission_libelle,
     ft.fleet_type AS fleet_type_label,
   c.cout_vol,
@@ -64,14 +65,17 @@ LEFT JOIN MISSIONS m ON c.mission_id = m.id
 LEFT JOIN FLEET_TYPE ft ON f.fleet_type = ft.id
 WHERE c.pilote_id = :id_pilote AND c.annule = 0";
 
-// Récupérer le nombre total de vols effectués par ce pilote (sans filtres)
+// Nombre de vols et temps de vol total de ce pilote (sans filtres)
 try {
-    $stmtCount = $pdo->prepare("SELECT COUNT(*) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = :id_pilote AND annule = 0");
+    $stmtCount = $pdo->prepare("SELECT COUNT(*), COALESCE(SUM(TIME_TO_SEC(temps_vol)), 0) FROM CARNET_DE_VOL_GENERAL WHERE pilote_id = :id_pilote AND annule = 0");
     $stmtCount->execute(['id_pilote' => $userId]);
-    $totalFlights = (int)$stmtCount->fetchColumn();
+    [$totalFlights, $totalSeconds] = array_map('intval', $stmtCount->fetch(PDO::FETCH_NUM));
 } catch (PDOException $e) {
     $totalFlights = 0;
+    $totalSeconds = 0;
 }
+// 101 700 secondes -> « 28 h 15 »
+$formatHours = fn(int $sec) => sprintf('%d h %02d', intdiv($sec, 3600), intdiv($sec % 3600, 60));
 
 $params = ['id_pilote' => $userId];
 if ($immatFilter !== '') {
@@ -170,6 +174,7 @@ include __DIR__ . '/../includes/menu_logged.php';
     <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
     <h2><?= t('flights_title') ?> (<?= $totalFlights ?>)</h2>
+    <p class="flights-total"><?= t('flights_total_hours') ?> <strong><?= $formatHours($totalSeconds) ?></strong></p>
     <form method="get" action="flights.php" class="filters-form">
         <label for="immat"><?= t('flights_filter_immat') ?>:</label>
         <input type="text" id="immat" name="immat" value="<?= htmlspecialchars($immatFilter) ?>" placeholder="Ex: F-XXXX" class="fleet-filter-input input-160">
@@ -195,8 +200,10 @@ include __DIR__ . '/../includes/menu_logged.php';
     </form>
     <?php
         $nbResults = count($flights);
-        if ($immatFilter !== '' || $missionFilter !== '') {
-            echo '<p class="filter-info">' . $nbResults . ' ' . t('flights_filter_results') . '</p>';
+        if ($immatFilter !== '' || $missionFilter !== '' || $fleetTypeFilter !== '') {
+            $filteredSeconds = (int)array_sum(array_column($flights, 'flight_seconds'));
+            echo '<p class="filter-info">' . $nbResults . ' ' . t('flights_filter_results') . ' '
+                . t('flights_filter_hours') . ' <strong>' . $formatHours($filteredSeconds) . '</strong></p>';
         }
     ?>
     <?php if (empty($flights)): ?>

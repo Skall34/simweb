@@ -1171,6 +1171,7 @@ footer {
 .modal-right { width: 70%; padding: 0; margin: 0; border: 0; vertical-align: middle; }
 
 /* Small helper to display filter results/info text */
+.flights-total { margin:0 0 12px; font-size:1.1rem; color:#004080; }
 .filter-info { margin-bottom:8px; color:#1565c0; font-weight:bold; }
 
 /* Modal grid to layout details + map reliably */

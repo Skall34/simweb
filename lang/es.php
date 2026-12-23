@@ -883,6 +883,8 @@ return [
     'flights_reset_button' => 'Reiniciar',
     'flights_no_results' => 'No se encontraron vuelos para este piloto.',
     'flights_filter_results' => 'vuelo(s) encontrado(s) con este filtro.',
+    'flights_total_hours' => 'Tiempo de vuelo total:',
+    'flights_filter_hours' => 'Tiempo de vuelo con este filtro:',
     'flights_table_date' => 'Fecha del vuelo',
     'flights_table_immat' => 'Matrícula',
     'flights_table_fleet_type' => 'Tipo de Flota',
