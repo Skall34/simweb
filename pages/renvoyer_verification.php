@@ -15,8 +15,8 @@ include __DIR__ . '/../includes/menu_guest.php';
 /*
  * Renvoi du mail de confirmation (G-17, 22/12/2026). Même réponse que l'adresse ait un compte en attente ou non :
  * la page ne dit pas si une adresse est inscrite, et le mail part APRÈS la réponse (même temps de réponse dans tous les cas).
- * Limites : 3 demandes par 5 minutes et par IP, et 2 minutes entre deux mails pour un même compte (pas de mail répété
- * vers une adresse tierce). Le nouveau lien remplace l'ancien.
+ * Limites : 3 demandes par 5 minutes et par IP, 20 demandes par heure pour tout le site, et 2 minutes entre deux mails pour un même
+ * compte (pas de mail répété vers une adresse tierce). Le nouveau lien remplace l'ancien.
  */
 $msg = '';
 $msgOk = false;
@@ -27,6 +27,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $limite = checkRateLimit($pdo, 'verif_renvoi', 3, 300);
     if (!$limite['allowed']) {
         $msg = t('forgot_error_rate_limit', ['minutes' => max(1, (int)ceil(($limite['wait_seconds'] ?? 0) / 60))]);
+    } elseif (!($limiteSite = checkRateLimit($pdo, 'verif_renvoi_global', 20, 3600, '*'))['allowed']) {
+        // Plafond du site (23/12/2026) : même quota de mails OVH (200 par heure) que les inscriptions ; compté à chaque demande,
+        // compte en attente ou non, pour que la réponse ne dise rien sur les adresses
+        $msg = t('mail_error_closed', ['minutes' => max(1, (int)ceil(($limiteSite['wait_seconds'] ?? 0) / 60))]);
+        logMsg('Renvoi du lien refuse : plafond du site atteint (20 par heure) - ip=' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), $logInscription);
     } else {
         $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
         try {

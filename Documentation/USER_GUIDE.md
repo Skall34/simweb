@@ -1060,7 +1060,7 @@ RECETTE NETTE : 7,344 - 958.50 = +6,385.50 EUR
 
 **Q : J'ai oublié mon mot de passe, que faire ?**
 
-R : Cliquez "Mot de passe oublié" sur la page de connexion. Entrez votre email, vous recevrez un lien de réinitialisation valable 1 heure.
+R : Cliquez "Mot de passe oublié" sur la page de connexion. Entrez votre email, vous recevrez un lien de réinitialisation valable 1 heure. Un seul mail est envoyé par adresse toutes les 2 minutes : si vous n'avez rien reçu, vérifiez vos courriers indésirables, puis réessayez au bout de 2 minutes.
 
 **Q : Puis-je changer mon callsign ?**
 

@@ -540,6 +540,7 @@ return [
     'register_error_insert' => 'Registration error, please try again.',
     'register_error_rate_limit' => 'Too many registration attempts. Please try again in :minutes minute(s).',
     'register_error_closed' => 'Registrations are temporarily suspended. Please try again in :minutes minute(s).',
+    'mail_error_closed' => 'Email requests are temporarily suspended. Please try again in :minutes minute(s).',
     'register_success' => 'Registration saved!',
     'register_error_form' => 'The form could not be validated (sent too quickly, or the page was left open too long). Please send it again.',
     'register_success_callsign' => 'Your callsign will be',

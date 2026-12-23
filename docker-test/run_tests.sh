@@ -1904,7 +1904,7 @@ check_in "IN6 mail admin habillé, contenu inchangé (envoyé après la confirma
 check_in "IN6b bandeau NOUVEAU PILOTE" "NOUVEAU PILOTE" "$(adm29 "Nouvelle inscription pilote" html)"
 
 # --- mot de passe oublié : mail dans la langue du visiteur ; en cas d'échec, aucune erreur SMTP à l'écran
-sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global')"
 rm -f _mail_lot4/*.eml
 CJ29=$(mktemp)
 curl -s -c "$CJ29" -o /dev/null "$BASE/pages/forgot_password.php?lang=es"
@@ -1913,14 +1913,22 @@ check_in "MP1 message de succès (espagnol)" "$(php29 'echo t_mail("forgot_succe
 check_eq "MP2 objet en espagnol" "$VA29 · Nueva contraseña" "$(ml29 pilote29 sujet)"
 check_in "MP2b lien de réinitialisation dans le bouton" 'http://localhost:8080/pages/reset_password.php?token=' "$(ml29 pilote29 html)"
 check_in "MP2c lien en clair dans la version texte" 'http://localhost:8080/pages/reset_password.php?token=' "$(ml29 pilote29 texte)"
+# 2e demande aussitôt (double clic, page rechargée) : même message de succès, mais aucun 2e mail ni 2e lien (un mail par adresse et par 2 minutes, 23/12/2026)
+rm -f _mail_lot4/rcpt_pilote29.eml
+r=$(curl -s -b "$CJ29" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=pilote29@localhost.local")
+check_in "MP2d 2e demande aussitôt : même message de succès (espagnol)" "$(php29 'echo t_mail("forgot_success_mail", [], "es");')" "$r"
+check_eq "MP2e ... aucun 2e mail envoyé" "non" "$([ -s _mail_lot4/rcpt_pilote29.eml ] && echo oui || echo non)"
+check_eq "MP2f ... un seul lien en base" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='pilote29@localhost.local'")"
 # SMTP arrêté : connexion refusée, 2 essais (une attente de 3 à 6 s), message sans détail technique
 docker rm -f simweb-smtp-lot4 >/dev/null 2>&1
+# la 2e demande vient plus tard (un mail par adresse et par 2 minutes, 23/12/2026) : le lien du premier envoi est effacé
+sq "DELETE FROM password_resets WHERE email='pilote29@localhost.local'"
 r=$(curl -s -b "$CJ29" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=pilote29@localhost.local")
 check_in "MP3 échec d'envoi : message clair" "Vuelva a intentarlo dentro de unos minutos." "$r"
 not_in "MP3b échec d'envoi : aucune erreur SMTP à l'écran" "SMTP" "$r"
 
 rm -rf _mail_lot4 _mk29; rm -f "$CJ29"
-sq "DELETE FROM rate_limits WHERE action='forgot_password'; DELETE FROM password_resets WHERE email='pilote29@localhost.local'"
+sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global'); DELETE FROM password_resets WHERE email='pilote29@localhost.local'"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign IN ('TEST29','SKY9929')); DELETE FROM PILOTES WHERE callsign IN ('TEST29','SKY9929'); DELETE FROM GRADES WHERE id IN (99291,99292,99293)"
 
 echo "== 30. Inscriptions limitées : 5 envois par heure et par IP, 10 inscriptions par heure pour le site (09/12/2026) =="
@@ -1955,7 +1963,7 @@ check_eq "RL4c plafond du site : 1 inscription comptée" "1" "$(sq "SELECT attem
 sq "DELETE FROM rate_limits WHERE action IN ('register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'lim30%@example.invalid'"
 # --- même limiteur pour la connexion (5 en 5 min) et « mot de passe oublié » (3 en 5 min) : durée lue par la base,
 # la fenêtre ne dépend plus du fuseau de PHP (Docker : PHP en Europe/Paris, MariaDB en UTC ; la limite ne jouait jamais)
-sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password')"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','forgot_global')"
 for i in 1 2 3 4 5; do curl -s -o /dev/null -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=TEST01" --data-urlencode "password=mauvais30"; done
 r=$(curl -s -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw")
 check_in "RL5 connexion : 6e essai en 5 min refusé, même avec le bon mot de passe" "Trop de tentatives. Réessayez dans 5 minute(s)." "$r"
@@ -1964,10 +1972,10 @@ check_eq "RL5b connexion : 5 min plus tard, acceptée (redirection)" "302" "$(cu
 check_eq "RL5c connexion réussie : compteur effacé" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='login'")"
 for i in 1 2 3; do curl -s -o /dev/null -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu30@example.invalid"; done
 check_in "RL6 mot de passe oublié : 4e demande en 5 min refusée" "Trop de tentatives. Réessayez dans 5 minute(s)." "$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu30@example.invalid")"
-sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password')"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','forgot_global')"
 
 echo "== 31. Parcours réels avec le limiteur (testeur, 09/12/2026) : essais ratés puis réussite =="
-sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','register','register_global'); DELETE FROM simaddon_tokens WHERE token='tok-rl31'; DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','forgot_global','register','register_global'); DELETE FROM simaddon_tokens WHERE token='tok-rl31'; DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
 # P2 : connexion SimAddon (token + redirect 127.0.0.1), 2 saisies ratées puis la bonne
 CJ31=$(mktemp); RD31="http://127.0.0.1:54321/simaddon-callback/?token=tok-rl31"
 for i in 1 2; do curl -s -b "$CJ31" -c "$CJ31" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=faux31" --data-urlencode "token=tok-rl31" --data-urlencode "redirect=$RD31"; done
@@ -1996,7 +2004,7 @@ check_in "RP4b formulaire corrigé : inscription acceptée" "Inscription enregis
 check_eq "RP4c compte créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='rl31ok@example.invalid'")"
 check_eq "RP4d compteur register (IP) : 2 envois (refusé + réussi)" "2" "$(sq "SELECT attempts FROM rate_limits WHERE action='register' AND ip<>'*'")"
 check_eq "RP4e compteur register_global : 1 inscription" "1" "$(sq "SELECT attempts FROM rate_limits WHERE action='register_global' AND ip='*'")"
-sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
+sq "DELETE FROM rate_limits WHERE action IN ('login','forgot_password','forgot_global','register','register_global'); DELETE FROM PILOTES WHERE email LIKE 'rl31%@example.invalid' OR callsign='SKY9931'"
 
 echo "== 32. Avions restés « en vol » : libérés à l'arrivée du vol (09/12/2026) =="
 # Cas réel : F-HGCO, F-GNEO, F-GZCN libérés à la main le 06/12 (flying=0 de SimAddon perdu ; leurs vols étaient arrivés).
@@ -2179,7 +2187,7 @@ check_eq "TR3 :nom n'est pas coupé par :n ; constantes et année remplacées" "
 
 echo "== 36. Mot de passe oublié : même réponse que l'adresse ait un compte ou non (09/12/2026) =="
 php36(){ MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; require "/var/www/html/lang.php"; echo htmlspecialchars(t_mail("forgot_success_mail", [], "'"$1"'"));' 2>&1; }
-sq "DELETE FROM rate_limits WHERE action='forgot_password'; DELETE FROM password_resets WHERE email='inconnu36@example.invalid'"
+sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global'); DELETE FROM password_resets WHERE email='inconnu36@example.invalid'"
 r=$(curl -s -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=inconnu36@example.invalid")
 check_in "MO1 adresse inconnue : message neutre (français)" "$(php36 fr)" "$r"
 not_in "MO1b la page ne dit pas que l'adresse est inconnue" "inconnue" "$r"
@@ -2194,11 +2202,11 @@ check_in "MO4 message neutre affiché en vert" 'class="alert success"' "$r"
 curl -s -b "$CJ36" -o /dev/null -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=inconnu36@example.invalid"
 r=$(curl -s -b "$CJ36" -X POST "$BASE/pages/forgot_password.php" --data-urlencode "email=inconnu36@example.invalid")
 check_in "MO5 refus du limiteur (anglais) affiché en rouge, plus en vert" 'class="alert error"' "$r"
-sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global')"
 rm -f "$CJ36"
 
 echo "== 37. Pages publiques (connexion, inscription, mot de passe oublié) : formulaire d'un autre site refusé (09/12/2026) =="
-sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password','forgot_global'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
 sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9937',1,'$HASH','Ga','Trente','ga37b@example.invalid',0,1)"
 NP37=$(sq "SELECT COUNT(*) FROM PILOTES")
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://evil.example" -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9937" --data-urlencode "password=mauvais37")
@@ -2235,7 +2243,7 @@ r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/forgot_password.php?lang=fr"
 check_in "GA6 mot de passe oublié depuis le site : traité (message neutre)" "Si un compte existe" "$r"
 r=$(curl -s -H "Origin: $BASE" -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$REGTOK" --data-urlencode "prenom=Ga" --data-urlencode "nom=Trente" --data-urlencode "email=ga37@example.invalid" --data-urlencode "motdepasse=Motdepasse37!" --data-urlencode "motdepasse2=Motdepasse37!")
 check_eq "GA7 inscription depuis le site : pilote créé" "1" "$(sq "SELECT COUNT(*) FROM PILOTES WHERE email='ga37@example.invalid'")"
-sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM password_resets WHERE email='ga37b@example.invalid'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
+sq "DELETE FROM rate_limits WHERE action IN ('login','register','register_global','forgot_password','forgot_global'); DELETE FROM simaddon_tokens WHERE token='tok-ga37'; DELETE FROM password_resets WHERE email='ga37b@example.invalid'; DELETE FROM PILOTES WHERE callsign='SKY9937' OR email='ga37@example.invalid'"
 rm -f "$CJ37"
 
 echo "== 38. Prénom et nom des pilotes : 50 caractères au plus, une seule ligne (09/12/2026) =="
@@ -2557,7 +2565,7 @@ rn45(){ curl -s -X POST "$BASE/pages/renvoyer_verification.php?lang=fr" --data-u
 mk45(){ wc -l < "$LI45" > _mk45 2>/dev/null || echo 0 > _mk45; }
 att45(){ local mk; mk=$(cat _mk45 2>/dev/null || echo 0); for i in $(seq 1 20); do tail -n +$((mk+1)) "$LI45" 2>/dev/null | grep -qF -- "$1" && return 0; sleep 0.5; done; return 1; }
 pid45(){ sq "SELECT id FROM PILOTES WHERE callsign='$1'"; }
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','login'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','verif_renvoi_global','login'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 
 # --- jeton signé du formulaire (PHP direct)
 r=$(php45 '$t = inscription_jeton_creer(time() - 5); [$a, $b] = explode(".", $t);
@@ -2645,7 +2653,7 @@ check_in "VE13c jeton envoyé en tableau : page affichée" "HTTP200" "$r"; not_i
 check_in "VE13e sans jeton : refus" "pas valable" "$(curl -s "$BASE/pages/verifier_email.php?lang=fr")"
 
 # --- renvoi du lien
-sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"; rm -f _mail_verif/*.eml
+sq "DELETE FROM rate_limits WHERE action IN ('verif_renvoi','verif_renvoi_global')"; rm -f _mail_verif/*.eml
 r=$(rn45 ve45c@example.invalid)
 check_in "VE14 renvoi : message neutre" "Si un compte en attente existe" "$r"
 # le mail du renvoi part après la réponse de la page : on attend son arrivée (10 s au plus)
@@ -2658,14 +2666,14 @@ rm -f _mail_verif/*.eml
 r=$(rn45 ve45c@example.invalid)
 check_in "VE15 second renvoi aussitôt : même message" "Si un compte en attente existe" "$r"
 check_eq "VE15b ... mais aucun nouveau mail (2 minutes entre deux envois)" "non" "$([ -s _mail_verif/rcpt_ve45c.eml ] && echo oui || echo non)"
-r1=$(rn45 inconnu45@example.invalid); rm -f _mail_verif/*.eml; sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"; r2=$(rn45 ve45a@example.invalid)
+r1=$(rn45 inconnu45@example.invalid); rm -f _mail_verif/*.eml; sq "DELETE FROM rate_limits WHERE action IN ('verif_renvoi','verif_renvoi_global')"; r2=$(rn45 ve45a@example.invalid)
 check_in "VE15c adresse inconnue : même message" "Si un compte en attente existe" "$r1"
 check_in "VE15d adresse d'un compte déjà confirmé : même message" "Si un compte en attente existe" "$r2"
 check_eq "VE15e ... aucun mail pour un compte déjà confirmé" "non" "$([ -s _mail_verif/rcpt_ve45a.eml ] && echo oui || echo non)"
-sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"
+sq "DELETE FROM rate_limits WHERE action IN ('verif_renvoi','verif_renvoi_global')"
 for i in 1 2 3; do rn45 inconnu45@example.invalid >/dev/null; done
 check_in "VE15f 4e demande en 5 min depuis la même IP : refusée" "Trop de tentatives" "$(rn45 inconnu45@example.invalid)"
-sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"
+sq "DELETE FROM rate_limits WHERE action IN ('verif_renvoi','verif_renvoi_global')"
 
 # --- réinscription : l'adresse reprend son compte en attente ; un indicatif en attente est protégé tant que son lien est valable
 reg45 SKY9454 Dan Quarante ve45d@example.invalid >/dev/null; ID45D1=$(pid45 SKY9454)
@@ -2741,7 +2749,7 @@ rm -f "$CA45"
 
 docker rm -f simweb-smtp-verif >/dev/null 2>&1
 rm -rf _mail_verif _mk45; rm -f "$CJ45"
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','login'); DELETE FROM simaddon_tokens WHERE token='tok-ve45'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','verif_renvoi','verif_renvoi_global','login'); DELETE FROM simaddon_tokens WHERE token='tok-ve45'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'); DELETE FROM PILOTES WHERE email LIKE 've45%@example.invalid' OR callsign LIKE 'SKY945%' OR callsign LIKE 'SKY946%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 
 echo "== 46. Validation du compte par mail, parcours réels : SimAddon, mot de passe oublié, formulaire renvoyé, double clic, admin (testeur, 22/12/2026) =="
 # Section à part (budget de 30 s : la 45 en prend déjà 22). Indicatifs SKY947x, adresses ve46*@example.invalid.
@@ -2756,7 +2764,7 @@ reg46(){ sq "DELETE FROM rate_limits WHERE action IN ('register','register_globa
 conf46(){ curl -s --max-time 20 -X POST "$BASE/pages/verifier_email.php?lang=fr" --data-urlencode "token=$1"; }
 # login46 <callsign> <mot de passe> [token] [redirect] : formulaire de connexion (navigateur ou SimAddon)
 login46(){ curl -s -w ' HTTP%{http_code} %{redirect_url}' -X POST "$BASE/login.php?lang=fr" --data-urlencode "callsign=$1" --data-urlencode "password=$2" --data-urlencode "token=${3:-}" --data-urlencode "redirect=${4:-}"; }
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password'); DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password','forgot_global'); DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)
   ; INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9470',1,'$HASH','Admin','Quarante','ve46adm@example.invalid',1,1),('SKY9471',1,'$HASH','Desac','Quarante','ve46d0@example.invalid',0,0)"
 CA46=$(mktemp); curl -s -c "$CA46" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY9470" --data-urlencode "password=testpw"
 
@@ -2849,7 +2857,7 @@ check_in "VE33b ... message d'échec d'envoi et lien de renvoi" "n'a pas pu êtr
 check_eq "VE33c ... le compte est créé, en attente, avec son jeton" "1 0 1" "$(sq "SELECT COUNT(*), MAX(actif), (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=PILOTES.id) FROM PILOTES WHERE callsign='SKY9480'" | tr '\t' ' ')"
 docker rm -f simweb-smtp-verif >/dev/null 2>&1
 rm -rf _mail_verif46 _dc46; rm -f "$CA46"
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password'); DELETE FROM simaddon_tokens WHERE token='$TK46'; DELETE FROM password_resets WHERE email LIKE 've46%@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password','forgot_global'); DELETE FROM simaddon_tokens WHERE token='$TK46'; DELETE FROM password_resets WHERE email LIKE 've46%@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 
 echo "== 47. Repli sur mail() quand le SMTP refuse (quota d'OVH) : inscription, confirmation, mot de passe oublié (testeur, 23/12/2026) =="
 # Incident du 23/12/2026 : le SMTP d'OVH refuse « 550 5.7.0 Mail quota exceeded » (200 mails/h, IP partagée) pour une adresse qui n'a rien d'invalide.
@@ -2873,7 +2881,7 @@ nm47(){ vm47; local n=0 f; for f in _mail_repli_sm/m.*; do [ -f "$f" ] && grep -
 reg47(){ sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
   curl -s --max-time 20 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$1" --data-urlencode "ref_interne=" --data-urlencode "callsign=$2" \
     --data-urlencode "prenom=Rep" --data-urlencode "nom=Li" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse47!" --data-urlencode "motdepasse2=Motdepasse47!"; }
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password','forgot_global'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 TA47=$(regtok); TB47=$(regtok); sleep 3.5
 wc -l < "$LI47" > _mk47 2>/dev/null || echo 0 > _mk47
 T47=$(date +%s)
@@ -2899,7 +2907,7 @@ check_eq "RM2d ... il est parti par mail() (2 mails au total pour l'adresse : co
 check_in "RM2e mail à l'admin (adresse acceptée par le SMTP) tracé" "SUCCESS: Mail admin envoye (inscription) - callsign: SKY9481" "$(tail -n +$(( $(cat _mk47) + 1 )) "$LI47")"
 
 # --- 3. mot de passe oublié avec la même adresse : la page annonce l'envoi, le mail part par mail()
-sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global')"
 r=$(curl -s --max-time 20 -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=ovhquota@example.invalid")
 check_in "RM3 mot de passe oublié, SMTP en quota : message de succès" "un email de réinitialisation vient d" "$r"
 t=$(mt47 ovhquota "/pages/reset_password.php?token="); R47=$(printf '%s' "$t" | grep -o 'token=[0-9a-f]\{64\}' | head -1 | cut -d= -f2)
@@ -2918,7 +2926,108 @@ check_eq "RM5 la section tient dans le budget de 30 s" "oui" "$([ "$D47" -lt 30 
 docker rm -f simweb-smtp-repli >/dev/null 2>&1
 MSYS_NO_PATHCONV=1 docker exec -u root simweb-web-test sh -c 'rm -rf /tmp/via_mail /usr/sbin/sendmail'
 rm -rf _mail_repli _mail_repli_sm _mk47
-sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password','login'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY948%'); DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password','forgot_global','login'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY948%'); DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+
+echo "== 48. Mails publics : plafond du site et un mail par adresse et par 2 minutes (mot de passe oublié, renvoi du lien) (23/12/2026) =="
+# Section courte (budget 30 s) : rien n'attend un SMTP, adresses ve48*@example.invalid, indicatif SKY9481.
+T48=$(date +%s)
+cl48(){ sq "DELETE FROM rate_limits WHERE action IN ('forgot_password','forgot_global','verif_renvoi','verif_renvoi_global')"; }
+fp48(){ curl -s --max-time 20 -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=$1"; }
+rn48(){ curl -s --max-time 20 -X POST "$BASE/pages/renvoyer_verification.php?lang=fr" --data-urlencode "email=$1"; }
+# heure de PHP avec le fuseau du site (celle que la page compare à expires_at), lue une fois, décalée de $1 secondes
+B48=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r 'require "/var/www/html/includes/config.php"; echo date("Y-m-d H:i:s");')
+E48=$(date -d "$B48" +%s)
+ph48(){ date -d "@$((E48 + $1))" '+%Y-%m-%d %H:%M:%S'; }
+sq "DELETE FROM password_resets WHERE email LIKE '%48@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've48%@example.invalid'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) VALUES ('SKY9481',1,'x','Ve','Quarante','ve48@example.invalid',0,1)"
+cl48
+
+# --- mot de passe oublié : plafond de 20 demandes par heure pour tout le site
+r=$(fp48 inconnu48@example.invalid)
+check_in "PL1 mot de passe oublié sous le plafond : message habituel" "Si un compte existe" "$r"
+check_eq "PL1b ... une demande comptée pour le site" "1" "$(sq "SELECT attempts FROM rate_limits WHERE ip='*' AND action='forgot_global'")"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'; UPDATE rate_limits SET attempts=20 WHERE action='forgot_global'"
+L48a=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test sh -c "grep -c 'Mot de passe oublie refuse : plafond' /var/www/html/scripts/logs/login.log 2>/dev/null || true")
+r=$(fp48 ve48@example.invalid)
+check_in "PL2 plafond atteint : demandes suspendues" "momentanément suspendues" "$r"
+check_eq "PL2h ... la fermeture est écrite dans le log (login.log)" "$((L48a+1))" "$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test sh -c "grep -c 'Mot de passe oublie refuse : plafond' /var/www/html/scripts/logs/login.log 2>/dev/null || true")"
+check_in "PL2d ... affiché en rouge, avec la durée restante (60 minutes, fenêtre qui vient de commencer) et sans :minutes" "Réessayez dans 60 minute(s)" "$r"
+check_in "PL2e ... message d'erreur, pas de succès" 'class="alert error"' "$r"
+check_eq "PL2b ... aucun lien créé" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='ve48@example.invalid'")"
+r=$(curl -s --max-time 20 -X POST "$BASE/pages/forgot_password.php?lang=en" --data-urlencode "email=inconnu48@example.invalid"); sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+check_in "PL2f ... en anglais" "Email requests are temporarily suspended. Please try again in 60 minute(s)." "$r"
+r=$(curl -s --max-time 20 -X POST "$BASE/pages/forgot_password.php?lang=es" --data-urlencode "email=inconnu48@example.invalid"); sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+check_in "PL2g ... en espagnol" "Las solicitudes de correo están suspendidas temporalmente. Inténtelo de nuevo en 60 minuto(s)." "$r"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+r=$(fp48 inconnu48@example.invalid)
+check_in "PL2c ... même réponse pour une adresse inconnue (rien à deviner)" "momentanément suspendues" "$r"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'; UPDATE rate_limits SET first_attempt = NOW() - INTERVAL 61 MINUTE WHERE action='forgot_global'"
+r=$(fp48 inconnu48@example.invalid)
+check_in "PL3 après une heure : de nouveau possible" "Si un compte existe" "$r"
+check_eq "PL3b ... compteur reparti à 1" "1" "$(sq "SELECT attempts FROM rate_limits WHERE ip='*' AND action='forgot_global'")"
+# limite exacte : la 20e demande de l'heure passe, la 21e est refusée
+sq "DELETE FROM rate_limits WHERE action='forgot_password'; UPDATE rate_limits SET attempts=19 WHERE action='forgot_global'"
+check_in "PL3c 20e demande de l'heure : acceptée" "Si un compte existe" "$(fp48 inconnu48@example.invalid)"
+sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+check_in "PL3d 21e demande de l'heure : refusée" "momentanément suspendues" "$(fp48 inconnu48@example.invalid)"
+
+# --- mot de passe oublié : un mail par adresse et par 2 minutes
+cl48
+sq "INSERT INTO password_resets (email, token, expires_at) VALUES ('ve48@example.invalid', 'tok48recent', '$(ph48 3540)')"
+r=$(fp48 ve48@example.invalid)
+check_in "PL4 lien créé il y a 1 minute : message habituel" "Si un compte existe" "$r"
+check_eq "PL4b ... aucun nouveau lien, aucun mail" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='ve48@example.invalid'")"
+cl48
+r=$(fp48 VE48@Example.Invalid)
+check_in "PL4c même adresse écrite autrement (majuscules) : même message, toujours aucun nouveau lien" "Si un compte existe" "$r"
+check_eq "PL4d ... un seul lien en base" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE LOWER(email)='ve48@example.invalid'")"
+cl48
+sq "UPDATE password_resets SET expires_at='$(ph48 3400)' WHERE token='tok48recent'"
+r=$(fp48 ve48@example.invalid)
+check_in "PL5 lien créé il y a 3 minutes : un nouveau mail est tenté (SMTP absent ici : message d'erreur)" "Erreur d&#039;envoi du mail" "$r"
+check_eq "PL5b ... l'envoi raté efface son lien : réessai possible tout de suite" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='ve48@example.invalid'")"
+check_eq "PL5c ... l'ancien lien est resté" "tok48recent" "$(sq "SELECT token FROM password_resets WHERE email='ve48@example.invalid'")"
+# le lien récent d'une AUTRE adresse ne bloque pas cette adresse-ci
+cl48; sq "DELETE FROM password_resets WHERE email='ve48@example.invalid'; INSERT INTO password_resets (email, token, expires_at) VALUES ('autre48@example.invalid', 'tok48autre', '$(ph48 3590)')"
+r=$(fp48 ve48@example.invalid)
+check_in "PL5e lien récent d'une autre adresse : cette adresse est servie (envoi tenté)" "Erreur d&#039;envoi du mail" "$r"
+# parcours : lien utilisé (mot de passe changé), nouvelle demande aussitôt : pas bloquée par le lien qui vient d'être consommé
+cl48; sq "DELETE FROM password_resets WHERE email LIKE '%48@example.invalid'; INSERT INTO password_resets (email, token, expires_at) VALUES ('ve48@example.invalid', 'tok48use', '$(ph48 3590)')"
+r=$(curl -s --max-time 20 -X POST "$BASE/pages/reset_password.php?token=tok48use&lang=fr" --data-urlencode "newpass=Motdepasse48!Long")
+check_eq "PL5f lien récent utilisé : mot de passe changé, lien consommé" "0" "$(sq "SELECT COUNT(*) FROM password_resets WHERE token='tok48use'")"
+r=$(fp48 ve48@example.invalid)
+check_in "PL5g demande aussitôt après le changement : nouvel envoi tenté (le lien consommé ne bloque pas)" "Erreur d&#039;envoi du mail" "$r"
+
+# --- renvoi du lien de confirmation : plafond de 20 demandes par heure pour tout le site
+cl48
+r=$(rn48 inconnu48@example.invalid)
+check_in "PL6 renvoi du lien sous le plafond : message habituel" "Si un compte en attente existe" "$r"
+check_eq "PL6b ... une demande comptée pour le site" "1" "$(sq "SELECT attempts FROM rate_limits WHERE ip='*' AND action='verif_renvoi_global'")"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'; UPDATE rate_limits SET attempts=20 WHERE action='verif_renvoi_global'"
+L48b=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test sh -c "grep -c 'Renvoi du lien refuse : plafond' /var/www/html/scripts/logs/inscriptions.log 2>/dev/null || true")
+r=$(rn48 inconnu48@example.invalid)
+check_in "PL7 plafond atteint : demandes suspendues" "momentanément suspendues" "$r"
+check_eq "PL7d ... la fermeture est écrite dans le log (inscriptions.log)" "$((L48b+1))" "$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test sh -c "grep -c 'Renvoi du lien refuse : plafond' /var/www/html/scripts/logs/inscriptions.log 2>/dev/null || true")"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'; UPDATE rate_limits SET first_attempt = NOW() - INTERVAL 61 MINUTE WHERE action='verif_renvoi_global'"
+r=$(rn48 inconnu48@example.invalid)
+check_in "PL8 après une heure : de nouveau possible" "Si un compte en attente existe" "$r"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'; UPDATE rate_limits SET attempts=19 WHERE action='verif_renvoi_global'"
+check_in "PL8b 20e demande de l'heure : acceptée" "Si un compte en attente existe" "$(rn48 inconnu48@example.invalid)"
+sq "DELETE FROM rate_limits WHERE action='verif_renvoi'"
+check_in "PL8c 21e demande de l'heure : refusée" "momentanément suspendues" "$(rn48 inconnu48@example.invalid)"
+
+# --- les deux plafonds sont indépendants, et celui des inscriptions n'est pas touché
+cl48; sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
+sq "INSERT INTO rate_limits (ip,action,attempts,first_attempt,last_attempt) VALUES ('*','forgot_global',20,NOW(),NOW())"
+r=$(rn48 inconnu48@example.invalid)
+check_in "PL9 plafond du mot de passe oublié atteint : le renvoi du lien reste possible" "Si un compte en attente existe" "$r"
+check_eq "PL9b ... le plafond des inscriptions n'est pas compté" "0" "$(sq "SELECT COUNT(*) FROM rate_limits WHERE action='register_global'")"
+D48=$(( $(date +%s) - T48 ))
+echo "   section 48 : $D48 s"
+check_eq "PL10 la section tient dans le budget de 30 s" "oui" "$([ "$D48" -lt 30 ] && echo oui || echo "non ($D48 s)")"
+cl48
+sq "DELETE FROM password_resets WHERE email LIKE '%48@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've48%@example.invalid'"
+
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

@@ -540,6 +540,7 @@ return [
     'register_error_insert' => 'Error durante el registro, por favor inténtelo de nuevo.',
     'register_error_rate_limit' => 'Demasiados intentos de registro. Inténtelo de nuevo en :minutes minuto(s).',
     'register_error_closed' => 'El registro está suspendido temporalmente. Inténtelo de nuevo en :minutes minuto(s).',
+    'mail_error_closed' => 'Las solicitudes de correo están suspendidas temporalmente. Inténtelo de nuevo en :minutes minuto(s).',
     'register_success' => '¡Registro guardado!',
     'register_error_form' => 'No se pudo validar el formulario (enviado demasiado rápido o página abierta demasiado tiempo). Vuelva a enviarlo.',
     'register_success_callsign' => 'Su indicativo será',

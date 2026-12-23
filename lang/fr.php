@@ -538,6 +538,7 @@ return [
     'register_error_insert' => 'Erreur lors de l\'inscription, veuillez réessayer.',
     'register_error_rate_limit' => 'Trop de tentatives d\'inscription. Réessayez dans :minutes minute(s).',
     'register_error_closed' => 'Les inscriptions sont momentanément suspendues. Réessayez dans :minutes minute(s).',
+    'mail_error_closed' => 'Les demandes de mail sont momentanément suspendues. Réessayez dans :minutes minute(s).',
     'register_success' => 'Inscription enregistrée !',
     'register_error_form' => 'Le formulaire n\'a pas pu être validé (envoi trop rapide ou page restée ouverte trop longtemps). Merci de le renvoyer.',
     'register_success_callsign' => 'Votre indicatif sera',
