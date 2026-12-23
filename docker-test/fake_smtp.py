@@ -4,6 +4,7 @@ Répond selon la partie locale du destinataire, pour imiter les réponses d'OVH 
   ok@...      message accepté
   spam@...    DATA refusé : 550 5.7.1
   quota@...   DATA refusé : 451 4.7.1 (temporaire)
+  ovhquota@.. DATA refusé : 550 5.7.0 « Mail quota exceeded » (le quota d'OVH, partagé par l'IP de l'hébergement, 23/12/2026)
   flaky*@...  DATA refusé en 451 au premier essai (par partie locale), accepté au suivant
   rcptko@...  destinataire refusé : 550 5.1.1
 AUTH PLAIN accepté quel que soit le mot de passe (jamais renvoyé dans les réponses),
@@ -82,6 +83,8 @@ class Session(socketserver.StreamRequestHandler):
                 ESSAIS[rcpt] = ESSAIS.get(rcpt, 0) + 1
                 if rcpt == "spam":
                     self.ecrire("550 5.7.1 Message refuse : spam (test)")
+                elif rcpt == "ovhquota":
+                    self.ecrire("550 5.7.0 Mail quota exceeded for noreply@example.invalid: You have exceeded the limit of 200 messages per hour and per account. Please, re-try later. (test)")
                 elif rcpt == "quota" or (rcpt.startswith("flaky") and ESSAIS[rcpt] == 1):
                     self.ecrire("451 4.7.1 Trop de messages, reessayez plus tard (test)")
                 else:

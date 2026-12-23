@@ -969,6 +969,16 @@ define('SMTP_USERNAME', 'contact@votre-domaine.com');
 define('SMTP_PASSWORD', 'votre_mot_de_passe_email');
 ```
 
+### Mode d'envoi : SMTP ou fonction `mail()` (`transport`)
+Facultatif, section `[smtp]` de `config.ini` :
+```ini
+transport = auto   ; auto (défaut) | smtp | mail
+```
+- `auto` : le site essaie le SMTP et, si le serveur refuse ou ne répond pas, renvoie aussitôt le mail par la fonction `mail()` de PHP. Recommandé chez OVH : le SMTP de l'offre MX Plan est limité à 200 mails par heure et par compte, sur une IP partagée avec d'autres clients, et refuse alors avec `550 5.7.0 Mail quota exceeded` (réponse du support OVH, 23/12/2026).
+- `smtp` : SMTP seul, sans repli. `mail` : `mail()` seul (aucun serveur SMTP n'est contacté ; seul `from_email` est utilisé).
+- `from_email` doit être une adresse de votre domaine (enregistrement SPF du domaine). Le même expéditeur sert aux deux voies.
+- Les logs de `scripts/logs/` montrent `WARN: Repli sur mail() apres echec SMTP` puis `SUCCESS: Mail envoye par mail()`.
+
 ### Test Envoi Email
 
 **Créer :** `test_mail.php` (à la racine, puis supprimer après test)

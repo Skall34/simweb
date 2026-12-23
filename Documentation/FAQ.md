@@ -213,7 +213,9 @@ mysql -u user -p yourva < backup_20251115.sql
 
 ### Q: Les emails ne partent pas
 **R:** 
-- Vérifiez `includes/mail_utils.php` (SMTP)
+- Vérifiez `config.ini`, section `[smtp]`
+- Cherchez dans `scripts/logs/` : `[SMTP 550 5.7.0 ...]` est le quota d'OVH (200 mails par heure, IP partagée) ; gardez `transport = auto` (défaut) pour que la fonction `mail()` prenne le relais
+- `transport = mail` coupe complètement le SMTP, `transport = smtp` coupe le repli
 - Vérifiez que les ports ne sont pas bloqués (587, 465)
 - Testez avec un email simple depuis PHP
 

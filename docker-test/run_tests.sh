@@ -1063,8 +1063,10 @@ MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-test --network $MNET --
 for i in $(seq 1 30); do docker exec simweb-smtp-test python -c "import socket; socket.create_connection(('127.0.0.1',2525),1)" 2>/dev/null && break; sleep 1; done
 sed 's/^port = 2525/port = 2599/' mailtest.ini > mailtest_down.ini
 # mt <cas> [ini] : une ligne JSON par cas, stderr (error_log) inclus dans $MT_ALL pour le contrôle du mot de passe
+# $3 : sendmail_path de PHP (fonction mail()) ; par défaut elle écrit dans /tmp/via_mail.eml, lu par la sonde
 mt(){ MSYS_NO_PATHCONV=1 docker run --rm --network $MNET -v "$REPO/includes:/app/includes:ro" -v "$MAIL_UTILS:/app/includes/mail_utils.php:ro" \
-    -v "$PWD/${2:-mailtest.ini}:/app/config.ini:ro" -v "$PWD/mail_probe_test.php:/app/t.php:ro" php:8.4-cli php /app/t.php "$1" 2>&1; }
+    -v "$PWD/${2:-mailtest.ini}:/app/config.ini:ro" -v "$PWD/mail_probe_test.php:/app/t.php:ro" php:8.4-cli \
+    php -d "sendmail_path=${3:-cat >> /tmp/via_mail.eml}" ${4:+-d "$4"} /app/t.php "$1" 2>&1; }
 MT_ALL=""
 o=$(mt ok);     MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
 check_eq "MP1 mail accepté du premier coup" "true-true" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget premier_essai)"
@@ -1098,6 +1100,63 @@ sed 's/^username = .*/username = authko/' mailtest.ini > mailtest_authko.ini
 o=$(mt ok mailtest_authko.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
 check_eq "MP8 authentification refusée : échec propre" "false" "$(printf '%s' "$j" | jget succes)"
 check_in "MP8b message habituel « Could not authenticate »" "SMTP Error: Could not authenticate." "$(printf '%s' "$j" | jget erreur)"
+# Repli SMTP -> mail() (23/12/2026) : OVH refuse « 550 5.7.0 Mail quota exceeded » (IP partagée) alors que le site n'envoie presque rien.
+# mailtest.ini est en « transport = smtp » (MP1 à MP9) ; les variantes ci-dessous changent seulement ce réglage.
+sed 's/^transport = .*/transport = auto/' mailtest.ini > mailtest_auto.ini
+sed 's/^transport = .*/transport = mail/' mailtest.ini > mailtest_mail.ini
+sed 's/^transport = .*/transport = auto/' mailtest_down.ini > mailtest_autodown.ini
+sed 's/^transport = .*/transport = mail/' mailtest_down.ini > mailtest_maildown.ini
+sed 's/^transport = .*/transport = nimportequoi/' mailtest.ini > mailtest_inconnu.ini
+o=$(mt ovhquota mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); l=$(printf '%s' "$j" | jget log); v=$(printf '%s' "$j" | jget via_mail)
+check_eq "MP10 quota OVH, mode auto : le mail part quand même" "true-mail-1" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget transport)-$(printf '%s' "$j" | jget tentatives)"
+check_in "MP10b mail() a reçu le bon destinataire" "To: ovhquota@example.invalid" "$v"
+check_in "MP10c mail() a reçu le bon objet" "Subject: Test ovhquota" "$v"
+check_in "MP10d expéditeur inchangé (SPF d'OVH)" "noreply@example.invalid" "$v"
+check_in "MP10e repli tracé avec la réponse exacte du serveur" "Repli sur mail() apres echec SMTP" "$l"
+check_in "MP10f cause du repli visible" "550 5.7.0" "$l"
+check_in "MP10g réussite par mail() tracée" "SUCCESS: Mail envoye par mail() avec succes" "$l"
+check_eq "MP10h repli immédiat : aucune attente entre les deux (budget 1 s)" "oui" "$(printf '%s' "$j" | jget duree | awk '{print ($1 < 1.0) ? "oui" : "non"}')"
+o=$(mt ovhquota mailtest.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP11 mode smtp : quota OVH = échec, comme avant (réglage de repli coupé)" "false" "$(printf '%s' "$j" | jget succes)"
+check_eq "MP11b mode smtp : mail() jamais appelé" "" "$(printf '%s' "$j" | jget via_mail)"
+o=$(mt ok mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP12 mode auto, SMTP en bon état : SMTP d'abord, mail() non utilisé" "true-true-" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget premier_essai)-$(printf '%s' "$j" | jget via_mail)"
+o=$(mt ok mailtest_maildown.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP13 mode mail, SMTP injoignable : le mail part par mail() sans toucher au SMTP" "true" "$(printf '%s' "$j" | jget succes)"
+check_in "MP13b mail() a reçu le mail" "Subject: Test ok" "$(printf '%s' "$j" | jget via_mail)"
+o=$(mt ok mailtest_autodown.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP14 mode auto, SMTP injoignable : repli sur mail()" "true-mail" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget transport)"
+o=$(mt ovhquota_seul mailtest_auto.ini '/bin/false'); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); e=$(printf '%s' "$j" | jget erreur)
+check_eq "MP15 SMTP et mail() en échec : échec signalé" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP15b les deux causes sont dans l'erreur : SMTP" "550 5.7.0" "$e"
+check_in "MP15c les deux causes sont dans l'erreur : mail()" "mail() :" "$e"
+o=$(mt ovhquota_html mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); v=$(printf '%s' "$j" | jget via_mail)
+check_in "MP16 mail HTML par mail() : version HTML et version texte conservées" "multipart/alternative" "$v"
+check_in "MP16b version texte fournie par l'appelant (corps en base64)" "$(printf 'Bonjour pilote (texte)' | base64 | tr -d '\n')" "$(printf '%s' "$v" | tr -d '\r\n')"
+o=$(mt ovhquota mailtest_inconnu.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP17 réglage inconnu = auto (le mail part)" "true-mail" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget transport)"
+# Testeur (23/12/2026) : ce que les vrais appelants envoient (objet accentué, pièce jointe PDF des crons de salaires et de grades) survit au repli
+o=$(mt ovhquota_pj mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); v=$(printf '%s' "$j" | jget via_mail)
+check_eq "MP18 repli avec pièce jointe : le mail part par mail()" "true-mail" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget transport)"
+check_in "MP18b objet accentué encodé UTF-8" "Subject: =?UTF-8?" "$v"
+check_in "MP18c pièce jointe PDF conservée (contenu en base64)" "$(printf '%%PDF-1.4 fiche de test\n' | base64 | tr -d '\n')" "$(printf '%s' "$v" | tr -d '\r\n')"
+check_in "MP18d ... avec son nom accentué" "Content-Disposition: attachment; filename=\"=?UTF-8?Q?Fiche_de_paie_=C3=A9.pdf?=\"" "$v"
+check_in "MP18e corps accentué en quoted-printable" "Bonjour =C3=A9 =C3=A0 =E2=82=AC ligne1" "$v"
+sed -e 's/^transport = .*/transport = mail/' -e 's/^from_email = .*/from_email =/' mailtest.ini > mailtest_mailsans.ini
+o=$(mt ok mailtest_mailsans.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP19 mode mail sans expéditeur configuré : échec propre, texte inchangé" "false-Configuration SMTP manquante" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget erreur)"
+o=$(mt adresse_invalide mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{')
+check_eq "MP20 adresse invalide, mode auto : toujours un échec (le repli ne le masque pas), 2 essais" "false-2" "$(printf '%s' "$j" | jget succes)-$(printf '%s' "$j" | jget tentatives)"
+check_in "MP20b ... motif conservé dans l'erreur" "Invalid address" "$(printf '%s' "$j" | jget erreur)"
+check_eq "MP20c ... mail() jamais appelé avec une adresse invalide" "" "$(printf '%s' "$j" | jget via_mail)"
+o=$(mt rcptko mailtest_auto.ini); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); e=$(printf '%s' "$j" | jget erreur)
+check_eq "MP21 destinataire refusé par le serveur (550 5.1.1), mode auto : échec conservé, pas de repli" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP21b ... le motif du serveur reste visible" "Destinataire inconnu (test)" "$e"
+check_eq "MP21c ... mail() jamais appelé (il aurait accepté le message et masqué l'erreur)" "" "$(printf '%s' "$j" | jget via_mail)"
+o=$(mt ovhquota_seul mailtest_auto.ini 'cat >> /tmp/via_mail.eml' 'disable_functions=mail'); MT_ALL="$MT_ALL$o"; j=$(printf '%s\n' "$o" | grep '^{'); e=$(printf '%s' "$j" | jget erreur)
+check_eq "MP22 mail() désactivé par l'hébergeur (disable_functions) : échec propre, pas d'erreur fatale" "false" "$(printf '%s' "$j" | jget succes)"
+check_in "MP22b ... cause SMTP et cause mail() dans l'erreur" "550 5.7.0" "$e"
+check_in "MP22c ... mail() indisponible nommé" "mail() indisponible" "$e"
 not_in "MP6c pas d'erreur PHP" "Fatal error" "$MT_ALL"
 not_in "MP7 mot de passe SMTP absent de toutes les sorties" "MotDePasseSmtpDeTest" "$MT_ALL"
 # MP9 : un vrai appelant, le cron update_fret.php (réglages par défaut : 10 essais, verrou actif), dans l'image du site,
@@ -1125,6 +1184,21 @@ o=$(cron_mail flaky-cron@example.invalid); MT_ALL="$MT_ALL$o"; l=$(cat _mail_log
 check_in "MP9b cron update_fret : mail parti au 2e essai (retour tableau) et journalisé" "Mail recapitulatif envoye a flaky-cron@example.invalid" "$l"
 not_in "MP9c cron update_fret : aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"
 check_eq "MP9d cron update_fret : il a bien tourné sur la base jetable" "1" "$(sq "SELECT COUNT(*) FROM _mp9.VARIABLES_CONFIG WHERE nom='aeroports_last_admin_update'")"
+# MP9e (testeur, 23/12/2026) : même cron, mais le SMTP répond « 550 5.7.0 quota » (ovhquota@) et le réglage est celui par défaut de la prod
+# (transport absent = auto) : le cron doit journaliser l'envoi réussi, sans réessais de 2 minutes. mail() écrit dans scripts/logs/via_mail.eml
+# (dossier jetable). timeout : sur l'ancien code (10 essais espacés), le test échoue en 40 s au lieu d'attendre la fin des réessais.
+sed -e 's/^host = nulle-part$/host = db/' -e 's/^name = aucune$/name = _mp9/' -e 's/^user = aucun$/user = root/' -e 's/^password = aucun$/password = rootpw/' \
+    -e "s/^admin_email = .*/admin_email = ovhquota@example.invalid/" -e '/^transport = /d' mailtest.ini > mailtest_cron.ini
+docker rm -f simweb-cron-repli >/dev/null 2>&1; rm -f _mail_logs/update_fret.log _mail_logs/via_mail.eml
+TC9=$(date +%s)
+o=$(MSYS_NO_PATHCONV=1 timeout 40 docker run --rm --name simweb-cron-repli --network "$CNET" -v "$REPO:/var/www/html:ro" -v "$MAIL_UTILS:/var/www/html/includes/mail_utils.php:ro" \
+    -v "$PWD/mailtest_cron.ini:/var/www/html/config.ini:ro" -v "$PWD/_mail_logs:/var/www/html/scripts/logs" "$WIMG" \
+    php -d "sendmail_path=cat >> /var/www/html/scripts/logs/via_mail.eml" /var/www/html/scripts/update_fret.php 2>&1); DC9=$(( $(date +%s) - TC9 ))
+docker rm -f simweb-cron-repli >/dev/null 2>&1; l=$(cat _mail_logs/update_fret.log 2>/dev/null); MT_ALL="$MT_ALL$o"
+check_in "MP9e cron update_fret, SMTP en quota : mail récapitulatif journalisé comme envoyé" "Mail recapitulatif envoye a ovhquota@example.invalid" "$l"
+check_in "MP9f ... parti par mail() (copie lue dans le dossier jetable)" "Subject: " "$(cat _mail_logs/via_mail.eml 2>/dev/null)"
+check_eq "MP9g ... sans réessais : moins de 20 s" "oui" "$([ "$DC9" -lt 20 ] && echo oui || echo "non ($DC9 s)")"
+not_in "MP9h ... aucune erreur de mail ni d'erreur PHP" "Erreur" "$l$o"
 sq "DROP DATABASE _mp9"
 
 echo "== 22. Rotation des logs : logs actifs découpés par mois, sans perte (cron rotate_logs.php) =="
@@ -1235,7 +1309,7 @@ rm -rf _rot_logs _rot_hold.php mailtest_rot.ini _rot_mail.php
 
 docker network disconnect "$CNET" simweb-smtp-test >/dev/null 2>&1
 rm -rf _mail_logs mailtest_cron.ini mailtest_authko.ini
-docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1; rm -f mailtest_down.ini
+docker rm -f simweb-smtp-test >/dev/null 2>&1; docker network rm $MNET >/dev/null 2>&1; rm -f mailtest_down.ini mailtest_mailsans.ini mailtest_auto.ini mailtest_mail.ini mailtest_autodown.ini mailtest_maildown.ini mailtest_inconnu.ini
 
 echo "== 23. Mail de réservation en HTML (carte d'embarquement + version texte) =="
 # Vraie réservation par la page (TEST01, F-TEST3), mail capté par le faux SMTP dans l'espace réseau du site (localhost:25)
@@ -2776,6 +2850,75 @@ check_eq "VE33c ... le compte est créé, en attente, avec son jeton" "1 0 1" "$
 docker rm -f simweb-smtp-verif >/dev/null 2>&1
 rm -rf _mail_verif46 _dc46; rm -f "$CA46"
 sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','login','forgot_password'); DELETE FROM simaddon_tokens WHERE token='$TK46'; DELETE FROM password_resets WHERE email LIKE 've46%@example.invalid'; DELETE FROM PILOTES WHERE email LIKE 've46%@example.invalid' OR callsign LIKE 'SKY947%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+
+echo "== 47. Repli sur mail() quand le SMTP refuse (quota d'OVH) : inscription, confirmation, mot de passe oublié (testeur, 23/12/2026) =="
+# Incident du 23/12/2026 : le SMTP d'OVH refuse « 550 5.7.0 Mail quota exceeded » (200 mails/h, IP partagée) pour une adresse qui n'a rien d'invalide.
+# Parcours réels du site (Apache, PHP 8.2 du conteneur du site) : le faux SMTP (port 25 du site) imite ce refus pour ovhquota@ ; la fonction mail()
+# du conteneur est un faux /usr/sbin/sendmail qui range chaque message dans /tmp/via_mail (retiré en fin de section). Aucun vrai envoi.
+LI47=../scripts/logs/inscriptions.log
+docker rm -f simweb-smtp-repli >/dev/null 2>&1; rm -rf _mail_repli _mail_repli_sm _mk47; mkdir -p _mail_repli; chmod 777 _mail_repli 2>/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --rm --name simweb-smtp-repli --network container:simweb-web-test \
+  -v "$PWD/fake_smtp.py:/s/fake_smtp.py:ro" -v "$PWD/_mail_repli:/out" python:3.12-alpine python -u /s/fake_smtp.py 25 /out >/dev/null
+for i in $(seq 1 30); do docker exec simweb-smtp-repli python -c "import socket; socket.create_connection(('127.0.0.1',25),1)" 2>/dev/null && break; sleep 1; done
+MSYS_NO_PATHCONV=1 docker exec -i -u root simweb-web-test sh -c 'rm -rf /tmp/via_mail; mkdir -p /tmp/via_mail && chmod 777 /tmp/via_mail && cat > /usr/sbin/sendmail && chmod 755 /usr/sbin/sendmail' <<'EOS'
+#!/bin/sh
+cat > "$(mktemp /tmp/via_mail/m.XXXXXX)"
+EOS
+vm47(){ rm -rf _mail_repli_sm; mkdir -p _mail_repli_sm; MSYS_NO_PATHCONV=1 docker cp simweb-web-test:/tmp/via_mail/. _mail_repli_sm >/dev/null 2>&1; }
+# mt47 <partie locale> <motif> : texte du premier mail parti par mail() pour cette adresse dont le texte contient le motif (attend 5 s au plus)
+mt47(){ local f t i; for i in $(seq 1 10); do vm47; for f in _mail_repli_sm/m.*; do [ -f "$f" ] || continue
+    grep -q "^To: $1@" "$f" || continue; t=$(python -I lire_mail.py "$f" texte 2>&1 | tr -d '\r'); printf '%s' "$t" | grep -qF -- "$2" && { printf '%s' "$t"; return 0; }; done; sleep 0.5; done; return 1; }
+# nm47 <partie locale> : nombre de mails partis par mail() pour cette adresse
+nm47(){ vm47; local n=0 f; for f in _mail_repli_sm/m.*; do [ -f "$f" ] && grep -q "^To: $1@" "$f" && n=$((n+1)); done; echo $n; }
+reg47(){ sq "DELETE FROM rate_limits WHERE action IN ('register','register_global')"
+  curl -s --max-time 20 -X POST "$BASE/pages/register.php?lang=fr" --data-urlencode "t_form=$1" --data-urlencode "ref_interne=" --data-urlencode "callsign=$2" \
+    --data-urlencode "prenom=Rep" --data-urlencode "nom=Li" --data-urlencode "email=$3" --data-urlencode "motdepasse=Motdepasse47!" --data-urlencode "motdepasse2=Motdepasse47!"; }
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
+TA47=$(regtok); TB47=$(regtok); sleep 3.5
+wc -l < "$LI47" > _mk47 2>/dev/null || echo 0 > _mk47
+T47=$(date +%s)
+
+# --- 1. inscription avec une adresse que le SMTP refuse pour cause de quota : le visiteur ne voit aucune erreur
+r=$(reg47 "$TA47" SKY9481 ovhquota@example.invalid)
+check_in "RM1 inscription, SMTP en quota : message « mail de confirmation » (pas d'échec d'envoi)" "mail de confirmation" "$r"
+not_in "RM1b ... sans message « n'a pas pu être envoyé »" "n'a pas pu être envoyé" "$r"
+check_eq "RM1c compte créé, en attente" "1 0" "$(sq "SELECT COUNT(*), MAX(actif) FROM PILOTES WHERE callsign='SKY9481'" | tr '\t' ' ')"
+t=$(mt47 ovhquota "/pages/verifier_email.php?token="); J47=$(printf '%s' "$t" | grep -o '[0-9a-f]\{64\}' | head -1)
+check_eq "RM1d le mail de confirmation est parti par mail() avec un lien" "oui" "$([ -n "$J47" ] && echo oui || echo non)"
+check_eq "RM1e ... le SMTP ne l'a pas gardé (quota)" "non" "$([ -s _mail_repli/rcpt_ovhquota.eml ] && echo oui || echo non)"
+check_eq "RM1f ... le jeton du mail est celui de la base (empreinte)" "1" "$(sq "SELECT COUNT(*) FROM verifications_email WHERE token_hash=SHA2('$J47',256) AND pilote_id=(SELECT id FROM PILOTES WHERE callsign='SKY9481')")"
+check_in "RM1g envoi tracé comme réussi" "SUCCESS: Mail de confirmation envoye - callsign: SKY9481" "$(tail -n +$(( $(cat _mk47) + 1 )) "$LI47")"
+
+# --- 2. clic sur le lien reçu par mail() : compte actif, puis mails admin et bienvenue (le bienvenue repart aussi par mail())
+r=$(curl -s --max-time 20 -X POST "$BASE/pages/verifier_email.php?lang=fr" --data-urlencode "token=$J47")
+check_in "RM2 clic sur le lien du mail reçu par mail() : adresse confirmée" "Adresse confirmée" "$r"
+check_eq "RM2b compte actif, jeton supprimé" "1 0" "$(sq "SELECT actif, (SELECT COUNT(*) FROM verifications_email WHERE pilote_id=PILOTES.id) FROM PILOTES WHERE callsign='SKY9481'" | tr '\t' ' ')"
+for i in $(seq 1 20); do tail -n +$(( $(cat _mk47) + 1 )) "$LI47" | grep -qF "SUCCESS: Mail de bienvenue envoye - callsign: SKY9481" && break; sleep 0.5; done
+check_in "RM2c mail de bienvenue tracé comme réussi" "SUCCESS: Mail de bienvenue envoye - callsign: SKY9481" "$(tail -n +$(( $(cat _mk47) + 1 )) "$LI47")"
+check_eq "RM2d ... il est parti par mail() (2 mails au total pour l'adresse : confirmation + bienvenue)" "2" "$(nm47 ovhquota)"
+check_in "RM2e mail à l'admin (adresse acceptée par le SMTP) tracé" "SUCCESS: Mail admin envoye (inscription) - callsign: SKY9481" "$(tail -n +$(( $(cat _mk47) + 1 )) "$LI47")"
+
+# --- 3. mot de passe oublié avec la même adresse : la page annonce l'envoi, le mail part par mail()
+sq "DELETE FROM rate_limits WHERE action='forgot_password'"
+r=$(curl -s --max-time 20 -X POST "$BASE/pages/forgot_password.php?lang=fr" --data-urlencode "email=ovhquota@example.invalid")
+check_in "RM3 mot de passe oublié, SMTP en quota : message de succès" "un email de réinitialisation vient d" "$r"
+t=$(mt47 ovhquota "/pages/reset_password.php?token="); R47=$(printf '%s' "$t" | grep -o 'token=[0-9a-f]\{64\}' | head -1 | cut -d= -f2)
+check_eq "RM3b le mail de réinitialisation est parti par mail()" "oui" "$([ -n "$R47" ] && echo oui || echo non)"
+check_eq "RM3c ... avec le jeton créé en base pour cette adresse" "1" "$(sq "SELECT COUNT(*) FROM password_resets WHERE email='ovhquota@example.invalid' AND token='$R47'")"
+check_eq "RM3d ... et le lien ouvre la page de nouveau mot de passe" "oui" "$([ -n "$R47" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/pages/reset_password.php?token=$R47&lang=fr")" = 200 ] && echo oui || echo non)"
+
+# --- 4. garde-fou : SMTP en bon état = le SMTP d'abord, mail() jamais utilisé
+r=$(reg47 "$TB47" SKY9482 ve47ok@example.invalid)
+check_in "RM4 inscription, SMTP en bon état : message « mail de confirmation »" "mail de confirmation" "$r"
+check_eq "RM4b ... le mail est passé par le SMTP" "oui" "$([ -s _mail_repli/rcpt_ve47ok.eml ] && echo oui || echo non)"
+check_eq "RM4c ... mail() n'a pas été utilisé" "0" "$(nm47 ve47ok)"
+D47=$(( $(date +%s) - T47 ))
+check_eq "RM5 la section tient dans le budget de 30 s" "oui" "$([ "$D47" -lt 30 ] && echo oui || echo "non ($D47 s)")"
+
+docker rm -f simweb-smtp-repli >/dev/null 2>&1
+MSYS_NO_PATHCONV=1 docker exec -u root simweb-web-test sh -c 'rm -rf /tmp/via_mail /usr/sbin/sendmail'
+rm -rf _mail_repli _mail_repli_sm _mk47
+sq "DELETE FROM rate_limits WHERE action IN ('register','register_global','forgot_password','login'); DELETE FROM password_resets WHERE email LIKE 've47%@example.invalid' OR email='ovhquota@example.invalid'; DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id IN (SELECT id FROM PILOTES WHERE callsign LIKE 'SKY948%'); DELETE FROM PILOTES WHERE email IN ('ovhquota@example.invalid') OR email LIKE 've47%@example.invalid' OR callsign LIKE 'SKY948%'; DELETE FROM verifications_email WHERE pilote_id NOT IN (SELECT id FROM PILOTES)"
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]

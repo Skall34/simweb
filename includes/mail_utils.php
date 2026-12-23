@@ -50,13 +50,115 @@ function mailSmtpDetail($mail, $message) {
     return ' [SMTP ' . ($code !== '' ? $code . ' : ' : ': ') . $detail . ']';
 }
 
+/**
+ * Mode d'envoi (config.ini, [smtp] transport) : 'smtp' (SMTP seul), 'mail' (fonction PHP mail() seule) ou
+ * 'auto' (défaut : SMTP d'abord, puis mail() si le SMTP échoue). Toute autre valeur vaut 'auto'.
+ * Pourquoi (23/12/2026, réponse d'OVH au ticket) : le SMTP de MX Plan (ssl0.ovh.net) est limité à 200 mails par heure
+ * et par compte, mais l'IP de l'hébergement mutualisé est partagée : la limite est atteinte sans que le site envoie
+ * (550 5.7.0 les 4, 6, 11, 12, 13, 16, 18, 19, 21 et 22/12). OVH conseille la fonction mail().
+ */
+function mailTransport() {
+    $t = defined('MAIL_TRANSPORT') ? strtolower(trim((string)MAIL_TRANSPORT)) : 'auto';
+    return in_array($t, ['smtp', 'mail'], true) ? $t : 'auto';
+}
+
+/**
+ * Prépare et envoie UN message, par SMTP ($mode = 'smtp') ou par mail() ($mode = 'mail'). Lève l'exception de PHPMailer
+ * en cas d'échec ; $mail reçoit l'objet utilisé (pour lire la réponse exacte du serveur SMTP).
+ */
+/**
+ * Vrai si l'echec vient de l'ADRESSE du destinataire (refusee par le serveur : « The following recipients failed », ou
+ * invalide : « Invalid address »). Dans ce cas mail() accepterait le message et l'erreur disparaitrait : pas de repli.
+ * PHPMailer remet son etat SMTP a zero apres ce refus (le code 5.1.1 n'est plus lisible) : on s'appuie sur son message.
+ */
+function mailRefusAdresse($message) {
+    return (bool)preg_match('/recipients failed|Invalid address|\b5\.1\.\d+\b/i', (string)$message);
+}
+
+function mailEnvoyerUneFois($mode, $to, $subject, $body, $options, $attachments, $smtpTimeout, &$mail) {
+    $mail = new PHPMailer\PHPMailer\PHPMailer(true);
+    if ($mode === 'mail') {
+        // mail() peut etre desactive par l'hebergeur (disable_functions) : l'appeler leverait une Error (pas une Exception)
+        if (!function_exists('mail')) {
+            throw new Exception('mail() indisponible (disable_functions)');
+        }
+        $mail->isMail();
+    } else {
+        $mail->isSMTP();
+        $mail->Host = SMTP_HOST;
+        $mail->SMTPAuth = true;
+        $mail->Username = SMTP_USERNAME;
+        $mail->Password = SMTP_PASSWORD;
+        $mail->SMTPSecure = defined('SMTP_SECURE') ? SMTP_SECURE : 'tls';
+        $mail->Port = defined('SMTP_PORT') ? SMTP_PORT : 587;
+        $mail->Timeout = $smtpTimeout;
+        // Appel synchrone qui demande un délai (smtpTimeout) : borne aussi l'attente de chaque réponse du serveur
+        // (PHPMailer l'attend 300 s par défaut : un SMTP muet bloquait la page plus de 2 minutes, 22/12/2026)
+        if (isset($options['smtpTimeout'])) {
+            $mail->getSMTPInstance()->Timelimit = $smtpTimeout;
+        }
+    }
+    $mail->setFrom(
+        defined('SMTP_FROM_EMAIL') ? SMTP_FROM_EMAIL : SMTP_USERNAME,
+        defined('SMTP_FROM_NAME') ? SMTP_FROM_NAME : 'Virtual Airline'
+    );
+    if ($mode === 'mail') {
+        // setFrom() copie l'expediteur dans Sender, que PHPMailer passerait a sendmail par « -f » : la documentation
+        // d'OVH pour mail() n'en met pas (seulement les en-tetes From et Reply-To), on fait de meme.
+        $mail->Sender = '';
+    }
+    $mail->addAddress($to);
+    $mail->Subject = $subject;
+    $mail->CharSet = 'UTF-8';
+
+    // Envoi en HTML uniquement si le corps contient des balises HTML
+    if (preg_match('/<[^>]+>/', $body)) {
+        $mail->isHTML(true);
+        $mail->Encoding = 'base64';
+        $mail->Body = $body;
+        if (isset($options['altBody']) && $options['altBody'] !== '') {
+            // Version texte fournie par l'appelant (lisible, avec ses retours à la ligne)
+            $mail->AltBody = $options['altBody'];
+        } else {
+            // AltBody sans balises ni espaces multiples
+            $altBody = strip_tags($body);
+            $altBody = preg_replace('/\s+/', ' ', $altBody);
+            $mail->AltBody = trim($altBody);
+        }
+    } else {
+        // Texte brut : encodage quoted-printable comme l'API qui fonctionne
+        $mail->isHTML(false);
+        $mail->Encoding = 'quoted-printable';
+        $mail->Body = $body;
+    }
+
+    // Ajouter les pièces jointes
+    if (!empty($attachments)) {
+        foreach ($attachments as $attachment) {
+            if (is_array($attachment)) {
+                $mail->addAttachment($attachment['path'], $attachment['name'] ?? '');
+            } else {
+                $mail->addAttachment($attachment);
+            }
+        }
+    }
+
+    $mail->send();
+}
+
 function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options = []) {
-    // Verifier si les constantes SMTP sont definies
-    if (!defined('SMTP_HOST') || !defined('SMTP_USERNAME') || !defined('SMTP_PASSWORD')) {
+    $transport = mailTransport();
+    // Verifier si les constantes SMTP sont definies (inutile en mode mail() seul, qui n'a besoin que de l'expediteur)
+    if ($transport === 'mail') {
+        if (!defined('SMTP_FROM_EMAIL') || SMTP_FROM_EMAIL === '') {
+            error_log('Mail non envoye : expediteur non configure ([smtp] from_email) pour le mode mail()');
+            return 'Configuration SMTP manquante';
+        }
+    } elseif (!defined('SMTP_HOST') || !defined('SMTP_USERNAME') || !defined('SMTP_PASSWORD')) {
         error_log('Mail non envoye : configuration SMTP manquante (config.php non configure)');
         return 'Configuration SMTP manquante';
     }
-    
+
     // Si aucun destinataire specifie, utiliser l'admin
     if ($to === null) {
         if (!defined('VA_ADMIN_EMAIL')) {
@@ -128,68 +230,42 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
     
     for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
         $mail = null;
+        $viaMail = false;  // vrai si ce mail est parti par mail() (mode « mail » ou repli du mode « auto »)
+        $repli = false;
         try {
-            $mail = new PHPMailer\PHPMailer\PHPMailer(true);
-            $mail->isSMTP();
-            $mail->Host = SMTP_HOST;
-            $mail->SMTPAuth = true;
-            $mail->Username = SMTP_USERNAME;
-            $mail->Password = SMTP_PASSWORD;
-            $mail->SMTPSecure = defined('SMTP_SECURE') ? SMTP_SECURE : 'tls';
-            $mail->Port = defined('SMTP_PORT') ? SMTP_PORT : 587;
-            $mail->Timeout = $smtpTimeout;
-            // Appel synchrone qui demande un délai (smtpTimeout) : borne aussi l'attente de chaque réponse du serveur
-            // (PHPMailer l'attend 300 s par défaut : un SMTP muet bloquait la page plus de 2 minutes, 22/12/2026)
-            if (isset($options['smtpTimeout'])) {
-                $mail->getSMTPInstance()->Timelimit = $smtpTimeout;
-            }
-            $mail->setFrom(
-                defined('SMTP_FROM_EMAIL') ? SMTP_FROM_EMAIL : SMTP_USERNAME,
-                defined('SMTP_FROM_NAME') ? SMTP_FROM_NAME : 'Virtual Airline'
-            );
-            $mail->addAddress($to);
-            $mail->Subject = $subject;
-            $mail->CharSet = 'UTF-8';
-            
-            // Envoi en HTML uniquement si le corps contient des balises HTML
-            if (preg_match('/<[^>]+>/', $body)) {
-                $mail->isHTML(true);
-                $mail->Encoding = 'base64';
-                $mail->Body = $body;
-                if (isset($options['altBody']) && $options['altBody'] !== '') {
-                    // Version texte fournie par l'appelant (lisible, avec ses retours à la ligne)
-                    $mail->AltBody = $options['altBody'];
-                } else {
-                    // AltBody sans balises ni espaces multiples
-                    $altBody = strip_tags($body);
-                    $altBody = preg_replace('/\s+/', ' ', $altBody);
-                    $mail->AltBody = trim($altBody);
+            try {
+                mailEnvoyerUneFois($transport === 'mail' ? 'mail' : 'smtp', $to, $subject, $body, $options, $attachments, $smtpTimeout, $mail);
+                $viaMail = ($transport === 'mail');
+            } catch (\Throwable $eSmtp) {
+                if ($transport !== 'auto' || !($eSmtp instanceof Exception)) {
+                    throw $eSmtp;
                 }
-            } else {
-                // Texte brut : encodage quoted-printable comme l'API qui fonctionne
-                $mail->isHTML(false);
-                $mail->Encoding = 'quoted-printable';
-                $mail->Body = $body;
-            }
-            
-            // Ajouter les pièces jointes
-            if (!empty($attachments)) {
-                foreach ($attachments as $attachment) {
-                    if (is_array($attachment)) {
-                        $mail->addAttachment($attachment['path'], $attachment['name'] ?? '');
-                    } else {
-                        $mail->addAttachment($attachment);
-                    }
+                // Adresse du destinataire refusee par le serveur (5.1.x : inconnue, invalide) : mail() l'accepterait et
+                // l'erreur disparaitrait. Le repli ne sert qu'aux refus du serveur lui-meme (quota, panne, authentification).
+                if (mailRefusAdresse($eSmtp->getMessage())) {
+                    throw $eSmtp;
                 }
+                // Repli immediat sur mail(), dans la meme tentative (pas d'attente, le compteur de tentatives ne bouge pas)
+                $erreurSmtp = $eSmtp->getMessage() . mailSmtpDetail($mail, $eSmtp->getMessage());
+                $msg = "WARN: Repli sur mail() apres echec SMTP (to: $to) : " . $erreurSmtp;
+                error_log($msg);
+                $retryLog[] = $msg;
+                $mailSmtp = $mail;
+                try {
+                    mailEnvoyerUneFois('mail', $to, $subject, $body, $options, $attachments, $smtpTimeout, $mail);
+                } catch (\Throwable $eMail) {
+                    $mail = $mailSmtp;
+                    throw new Exception($erreurSmtp . ' | mail() : ' . $eMail->getMessage());
+                }
+                $viaMail = true;
+                $repli = true;
             }
-            
-            $mail->send();
-            if ($attempt > 1) {
-                $msg = "SUCCESS: Mail envoye avec succes apres $attempt tentatives (to: $to)";
+            if ($attempt > 1 || $repli) {
+                $msg = "SUCCESS: Mail envoye " . ($viaMail ? 'par mail() ' : '') . "avec succes apres $attempt tentative" . ($attempt > 1 ? 's' : '') . " (to: $to)";
                 error_log($msg);
                 $retryLog[] = $msg;
             }
-            
+
             // Liberer le verrou si acquis
             if ($lockHandle) {
                 @flock($lockHandle, LOCK_UN);
@@ -198,12 +274,16 @@ function sendSummaryMail($subject, $body, $to = null, $maxRetries = 10, $options
 
             // Retourner true avec les infos de retry si necessaire
             $totalElapsed = round((microtime(true) - $startTime), 3);
-            if ($attempt > 1) {
+            if ($attempt > 1 || $repli) {
                 $retryLog[] = "SUMMARY: Tentatives={$attempt}, DureeTotale={$totalElapsed}s";
-                return ['success' => true, 'attempts' => $attempt, 'log' => $retryLog, 'elapsed' => $totalElapsed];
+                $r = ['success' => true, 'attempts' => $attempt, 'log' => $retryLog, 'elapsed' => $totalElapsed];
+                if ($viaMail) {
+                    $r['transport'] = 'mail';
+                }
+                return $r;
             }
             return true;
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $lastError = $e->getMessage() . mailSmtpDetail($mail, $e->getMessage());
             $attemptsDone = $attempt;
             $msg = "FAILED: Tentative $attempt/$maxRetries echouee (to: $to) : " . $lastError;

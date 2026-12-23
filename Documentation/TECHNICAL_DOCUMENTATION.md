@@ -1033,6 +1033,17 @@ function checkRateLimit($pdo, $action, $maxAttempts = 5, $windowSeconds = 300, $
 - Mot de passe oublié (`pages/forgot_password.php`) : 3 demandes / 5 min par IP
 - Inscription (`pages/register.php`, 09/12/2026) : 5 envois du formulaire / heure par IP (essais ratés compris), puis 10 inscriptions réussies / heure pour tout le site (clé `'*'`, action `register_global`). Chaque inscription envoie 1 mail (confirmation), puis 2 à la confirmation de l'adresse (admin et bienvenue, 22/12/2026), et la boîte OVH plafonne à 200 mails/heure. Refus tracés dans `scripts/logs/inscriptions.log` (« Inscription refusee : ... »).
 
+### Envoi des mails : SMTP puis repli sur `mail()` (`includes/mail_utils.php`, 23/12/2026)
+Réglage facultatif de `config.ini`, section `[smtp]`, clé `transport` : `auto` (défaut), `smtp` ou `mail` ; toute autre valeur vaut `auto` (constante `MAIL_TRANSPORT`, `includes/config.php`). Absente de `config.ini`, la clé donne `auto` : aucune modification de la configuration de production n'est nécessaire.
+- `auto` : SMTP d'abord. S'il échoue (quota, serveur injoignable, délai dépassé, authentification refusée), `sendSummaryMail()` repart tout de suite par la fonction PHP `mail()`, dans la même tentative : pas d'attente, le compteur de tentatives ne bouge pas. Même expéditeur (`[smtp] from_email`, SPF d'OVH inchangé), même HTML, même version texte, mêmes pièces jointes. PHPMailer n'ajoute pas `-f` (`Sender` vidé), comme dans la documentation d'OVH pour `mail()`.
+- Pas de repli quand c'est l'adresse du destinataire qui est refusée (« recipients failed », « Invalid address », code 5.1.x) : `mail()` accepterait le message et l'erreur disparaîtrait. Si `mail()` est désactivé par l'hébergeur (`disable_functions`), le repli échoue proprement (« mail() indisponible »).
+- `smtp` : comportement d'avant, sans repli. `mail` : `mail()` seul, le SMTP n'est pas contacté (seul `from_email` est exigé).
+- Cause (réponse du support OVH au ticket, 23/12/2026) : le SMTP de l'offre MX Plan (`ssl0.ovh.net`) est limité à 100 destinataires par mail et 200 mails par heure et par compte ; l'IP de l'hébergement mutualisé étant partagée avec d'autres clients, la limite est atteinte sans que le site envoie (`550 5.7.0 Mail quota exceeded` les 4, 6, 11, 12, 13, 16, 18, 19, 21 et 22/12). OVH recommande `mail()`.
+- Retour de `sendSummaryMail()` : `true` si le SMTP réussit du premier coup ; un tableau (`success`, `attempts`, `log`, `elapsed`) si plusieurs tentatives ou repli, avec `'transport' => 'mail'` quand le mail est parti par `mail()` après un repli. Si SMTP et `mail()` échouent : `error` = `<erreur SMTP> | mail() : <erreur mail()>`.
+- Logs (`error_log` et journal de l'appelant) : `WARN: Repli sur mail() apres echec SMTP (to: ...) : <réponse du serveur>`, puis `SUCCESS: Mail envoye par mail() avec succes apres N tentative(s)`. `python _ia/outils/analyse_logs.py` les compte à part (« SMTP refusé, mail parti par mail() (repli) »).
+- Limite : `mail()` ne donne ni réponse SMTP ni suivi de livraison ; « succès » veut dire « accepté par le sendmail de l'hébergement ». OVH suit ces envois dans la console, onglet « Scripts e-mail » de l'hébergement (état, mails envoyés, blocage éventuel).
+- Tests : section 21 de `docker-test/run_tests.sh` (MP10 à MP22) et section 47 (inscription, confirmation et mot de passe oublié sur les vraies pages, quota simulé).
+
 ### Permissions Fichiers
 
 ```bash
@@ -1067,7 +1078,7 @@ chown www-data:www-data -R /var/www/html/
 
 **Fichiers à protéger (jamais commit Git) :**
 - `includes/db_connect.php` (credentials BDD)
-- `includes/mail_utils.php` (SMTP password)
+- `config.ini` (`[smtp] password`, hors dépôt ; `includes/mail_utils.php` ne contient aucun mot de passe)
 - `includes/config.php` (secrets)
 
 **.gitignore :**

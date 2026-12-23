@@ -74,6 +74,10 @@ define('SMTP_PASSWORD', 'votre-mot-de-passe');
 define('SMTP_FROM_EMAIL', 'noreply@votre-domaine.com');
 define('SMTP_FROM_NAME', 'Nom de votre VA');
 
+// Mode d'envoi des mails : 'auto' (defaut : SMTP, puis fonction mail() si le SMTP echoue), 'smtp' ou 'mail'
+// (cle [smtp] transport de config.ini ; ici la constante MAIL_TRANSPORT)
+define('MAIL_TRANSPORT', 'auto');
+
 // ==================== RÉSEAUX SOCIAUX ====================
 
 // Discord (laisser vide si vous n'en avez pas)

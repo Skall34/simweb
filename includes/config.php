@@ -57,6 +57,8 @@ define('SMTP_USERNAME', $config['smtp']['username'] ?? '');
 define('SMTP_PASSWORD', $config['smtp']['password'] ?? '');
 define('SMTP_FROM_EMAIL', $config['smtp']['from_email'] ?? '');
 define('SMTP_FROM_NAME', $config['smtp']['from_name'] ?? '');
+// Mode d'envoi : 'auto' (defaut : SMTP puis mail() si le SMTP echoue), 'smtp' (SMTP seul) ou 'mail' (fonction PHP mail() seule)
+define('MAIL_TRANSPORT', $config['smtp']['transport'] ?? 'auto');
 
 // ==================== RÉSEAUX SOCIAUX ====================
 
