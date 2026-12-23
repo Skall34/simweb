@@ -932,7 +932,7 @@ sq "DELETE FROM simaddon_tokens WHERE user_id IN ($PW1,$PW2)"
 sq "DELETE FROM PILOTES WHERE callsign IN ('TSTPW1','TSTPW2')"
 rm -f "$CP"
 
-echo "== 20. Contrat SimAddon 6.1.1 / 6.1.2 / 6.1.3 : un vol complet, requêtes exactes de ces versions =="
+echo "== 20. Contrat SimAddon 6.1.1 / 6.1.2 / 6.1.3 / 6.1.4 : un vol complet, requêtes exactes de ces versions =="
 # Requêtes, champs et formats relevés dans le code des tags 6.1.1 et 6.1.2 (identiques pour ces appels).
 # Catalogue : _ia/tests/parcours.md (P1 à P11). Si un cas casse ici, SimAddon casse chez les pilotes.
 T=token-test-123
@@ -1046,6 +1046,29 @@ check_eq "C15g id, nb_vols, conso_* : nombres lisibles par SimAddon (ou null pou
 for img in logo.png favicon-16x16.png A319.jpg "Toliss%20A321.jpg" opliner.jpg; do
   check_eq "C16 image de la page de connexion SimAddon 6.1.3 : $img" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/assets/images/$img")"
 done
+# 6.1.4 (livrée le 23/12/2026), relevé par différence avec le tag 6.1.3 : ni champ ni adresse nouveaux. Changent :
+# la libération (flying=0) porte l'avion et l'indicatif déclarés en vol, peut être sans destination ni position ("0"),
+# et est réessayée jusqu'à 3 fois ; après un vol de contrôle accepté, la flotte est relue (controle_a_faire).
+st614(){ curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/api_update_status.php" --data-urlencode "callsign=TEST01" --data-urlencode "plane=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "flying=$1" --data-urlencode "arrival_icao=$2" \
+    --data-urlencode "latitude=$3" --data-urlencode "longitude=$4" --data-urlencode "session_token=$T"; }
+check_eq "C17 6.1.4 en vol : HTTP 200" "200" "$(st614 1 "$ARR1" 45.50000 4.50000)"
+check_eq "C17b ... avion en vol sur le site" "1-1" "$(sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='TEST01'")-$(sq "SELECT en_vol FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "C18 6.1.4 libération sans destination ni position : HTTP 200" "200" "$(st614 0 "" 0 0)"
+check_eq "C18b ... avion libéré" "0-0" "$(sq "SELECT COUNT(*) FROM Live_FLIGHTS WHERE Callsign='TEST01'")-$(sq "SELECT en_vol FROM FLOTTE WHERE immat='F-TEST1'")"
+check_eq "C18c libération répétée (nouvel essai) : HTTP 200, sans effet de bord" "200" "$(st614 0 "" 0 0)"
+ctl614(){ curl -s "$BASE/api/api_getFlotte.php?session_token=$T" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["immats"]??[]) as $a){ if(($a["immat"]??"")==="F-TEST1") echo $a["controle_a_faire"]??"ABSENT"; }'; }
+sq "UPDATE FLOTTE SET status=0, controle_a_faire=1, etat=100, en_vol=0, localisation='$DEP1' WHERE immat='F-TEST1'"
+check_eq "C19 avion à contrôler annoncé à SimAddon" "1" "$(ctl614)"
+r=$(curl -s -w ' HTTP%{http_code}' -X POST "$BASE/api/api_import_vol_direct.php" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "departure_fuel=500.00" --data-urlencode "departure_time=16:00" \
+    --data-urlencode "arrival_icao=$DEP1" --data-urlencode "arrival_fuel=420.00" --data-urlencode "arrival_time=16:30" \
+    --data-urlencode "note_du_vol=8.00" --data "mission=Mission+De+Contr%C3%B4le" --data-urlencode "commentaire=Vol de contrat (F.R. V6.1.4)" \
+    --data-urlencode "payload=0.00" --data-urlencode "stall_ok=1" --data-urlencode "engine_cut_ok=1" --data-urlencode "tracegps=$TRACE" \
+    --data-urlencode "flight_time_seconds=1800" --data-urlencode "session_token=$T")
+check_in "C19b vol de contrôle 6.1.4 accepté" '"status":"success"' "$r"
+check_in "C19c HTTP 200" "HTTP200" "$r"
+check_eq "C19d flotte relue : contrôle levé (sinon SimAddon reverrouille l'avion)" "0" "$(ctl614)"
 sq "DELETE FROM Live_FLIGHTS WHERE Callsign='TEST01'"
 sq "DELETE FROM RESERVATIONS WHERE pilote_id=$PID"
 sq "DELETE FROM LIGNES_REGULIERES WHERE id=$LID"
