@@ -3057,6 +3057,7 @@ check_in "TH6 filtre immatriculation : total (vol sans durée compté 0)" 'Temps
 r=$(fl49 "fleetType=H125")
 check_in "TH7 filtre sans résultat : 0 h 00" 'Temps de vol avec ce filtre : <strong>0 h 00</strong>' "$r"
 check_in "TH8 anglais" 'Total flight time: <strong>28 h 20</strong>' "$(fl49 "" en)"
+not_in "TH10 vol sans commentaire : aucune alerte PHP dans la page" 'Deprecated' "$(fl49 "")"
 check_in "TH9 espagnol" 'Tiempo de vuelo total: <strong>28 h 20</strong>' "$(fl49 "" es)"
 rm -f "$CJ49"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=$P49; DELETE FROM PILOTES WHERE id=$P49"

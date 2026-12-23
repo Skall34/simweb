@@ -230,7 +230,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                 </thead>
                 <tbody class="table-skywings">
                 <?php foreach ($flights as $flight):
-                    $pirep_complet = $flight['pirep_maintenance'];
+                    $pirep_complet = $flight['pirep_maintenance'] ?? '';
                     $pirep_court = mb_strimwidth($pirep_complet, 0, 13, '...');
                         $date_formatee = date("d-m-Y", strtotime($flight['date_vol']));
                         // Format fuel arrival and conso: remove decimals when .00
