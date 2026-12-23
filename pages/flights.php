@@ -273,16 +273,16 @@ include __DIR__ . '/../includes/menu_logged.php';
                 ?>
                     <tr class="vol-row"  title="<?= htmlspecialchars($pirep_complet) ?>" data-details="<?= $details_json ?>">
                         <td class="col-10"><?= $date_formatee ?></td>
-                        <td class="col-8"><?php echo htmlspecialchars($flight['immat']); ?></td>
+                        <td class="col-8"><?php echo htmlspecialchars($flight['immat'] ?? ''); ?></td>
                         <td class="col-6"><?php echo htmlspecialchars($flight['fleet_type_label'] ?? ''); ?></td>
-                        <td class="col-5"><?php echo htmlspecialchars($flight['depart']); ?></td>
-                        <td class="col-5"><?php echo htmlspecialchars($flight['destination']); ?></td>
+                        <td class="col-5"><?php echo htmlspecialchars($flight['depart'] ?? ''); ?></td>
+                        <td class="col-5"><?php echo htmlspecialchars($flight['destination'] ?? ''); ?></td>
                         <td class="col-5"><?php echo htmlspecialchars($fuel_arrivee_display); ?></td>
                         <td class="col-5"><?php echo htmlspecialchars($conso_display); ?></td>
-                        <td class="col-5"><?php echo htmlspecialchars($flight['payload']); ?></td>
-                        <td class="col-10"><?php echo htmlspecialchars($flight['heure_arrivee']); ?></td>
-                        <td class="col-10"><?php echo htmlspecialchars(substr($flight['block_time'], 0, 8)); ?></td>
-                        <td class="col-5"><?php echo htmlspecialchars($flight['note_du_vol']); ?></td>
+                        <td class="col-5"><?php echo htmlspecialchars($flight['payload'] ?? ''); ?></td>
+                        <td class="col-10"><?php echo htmlspecialchars($flight['heure_arrivee'] ?? ''); ?></td>
+                        <td class="col-10"><?php echo htmlspecialchars(substr($flight['block_time'] ?? '', 0, 8)); ?></td>
+                        <td class="col-5"><?php echo htmlspecialchars($flight['note_du_vol'] ?? ''); ?></td>
                         <td class="col-8">
                             <?php
                                 $recette = isset($flight['cout_vol']) && $flight['cout_vol'] !== null ? (float)$flight['cout_vol'] : 0.0;
@@ -294,7 +294,7 @@ include __DIR__ . '/../includes/menu_logged.php';
                                 }
                             ?>
                         </td>
-                        <td class="col-8"><?php echo htmlspecialchars($flight['mission_libelle']); ?></td>
+                        <td class="col-8"><?php echo htmlspecialchars($flight['mission_libelle'] ?? ''); ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
