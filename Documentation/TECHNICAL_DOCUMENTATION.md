@@ -404,7 +404,7 @@ Tous les endpoints sont dans le dossier `api/` et retournent du JSON.
 
 **Traitements :**
 1. Déduction fret départ (AEROPORTS)
-2. Ajout fret arrivée (AEROPORTS)
+2. Ajout fret arrivée (AEROPORTS), sauf crash (note 1) : le fret parti est perdu
 3. Calcul distance (formule haversine)
 4. Calcul coût vol (via `calculerRevenuNetVol()`)
 5. Insertion CARNET_DE_VOL_GENERAL

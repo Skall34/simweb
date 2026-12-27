@@ -199,7 +199,8 @@ try {
     // 6. Traitement du fret
     if ($payload > 0) {
         $fret_transporte = deduireFretDepart($departure_icao, $payload, $logFile);
-        ajouterFretDestination($arrival_icao, $fret_transporte, $logFile);
+        // Crash (note 1) : le fret parti est perdu avec l'appareil, rien n'arrive (27/12/2026)
+        if ($note !== 1) ajouterFretDestination($arrival_icao, $fret_transporte, $logFile);
     }
 
     // 7. Calcul du coût du vol
@@ -244,7 +245,8 @@ try {
 
     // 12. Mise à jour de la balance commerciale via fonction dédiée
     $commentaire = "Vol importé depuis ACARS : $departure_icao -> $arrival_icao, pilote: $callsign, immat: $immat";
-    mettreAJourRecettes($cout_vol, $vol_id, $immat, $callsign, 'vol', 'Recette vol ACARS');
+    // « (fret perdu) » : lu par admin_annulation_vol.php pour ne pas retirer de la destination un fret jamais livré
+    mettreAJourRecettes($cout_vol, $vol_id, $immat, $callsign, 'vol', 'Recette vol ACARS' . ($note === 1 && $payload > 0 ? ' (fret perdu)' : ''));
     logMsg("[api_import_vol_direct] Ajout recette dans finances_recettes : cout_vol=$cout_vol, vol_id=$vol_id", $logFile);
 
     // 13. Usure

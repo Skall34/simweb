@@ -163,6 +163,11 @@ if ($stats['balance'] > $stats['valeur_flotte'] * 0.5) {
     $mood = 'panic'; $mood_icon = '🚨';
 }
 
+// Une des 8 phrases de l'humeur, jamais la même deux ouvertures de suite
+$numeros = array_values(array_diff(range(1, 8), [$_SESSION['tresorier_phrase'] ?? 0]));
+$numeroPhrase = $numeros[random_int(0, count($numeros) - 1)];
+$_SESSION['tresorier_phrase'] = $numeroPhrase;
+
 // Helper format
 function fmt($v, $d = 0) { return number_format(floatval($v), $d, ',', ' '); }
 
@@ -178,7 +183,7 @@ include __DIR__ . '/../includes/menu_logged.php';
         <span class="tresorier-mood"><?= $mood_icon ?></span>
         <p class="tresorier-quote">
         <?php
-            $quotes_key = 'tresorier_quote_' . $mood;
+            $quotes_key = 'tresorier_quote_' . $mood . ($numeroPhrase > 1 ? '_' . $numeroPhrase : '');
             echo t($quotes_key);
         ?>
         </p>

@@ -210,7 +210,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Traitement métier (fret, coûts, carnet, flotte, finances, usure)
                     if ($payload > 0 && function_exists('deduireFretDepart')) {
                         $fret_transporte = deduireFretDepart($departure_icao, $payload, $logFile);
-                        if (function_exists('ajouterFretDestination')) ajouterFretDestination($arrival_icao, $fret_transporte, $logFile);
+                        // Crash (note 1) : le fret parti est perdu avec l'appareil, rien n'arrive (27/12/2026)
+                        if ($note !== 1 && function_exists('ajouterFretDestination')) ajouterFretDestination($arrival_icao, $fret_transporte, $logFile);
                     }
 
                     $distance = function_exists('ComputeFlightDistance') ? ComputeFlightDistance($departure_icao, $arrival_icao) : 0;
@@ -247,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (function_exists('mettreAJourFinances')) mettreAJourFinances($immat, $cout_vol, $logFile);
                     if (function_exists('mettreAJourRecettes')) {
                         $commentaire_recette = "Vol importé manuellement : $departure_icao -> $arrival_icao, pilote: $callsign, immat: $immat";
-                        mettreAJourRecettes($cout_vol, $vol_id, $immat, $callsign, 'vol', 'Recette vol (saisie manuelle)');
+                        mettreAJourRecettes($cout_vol, $vol_id, $immat, $callsign, 'vol', 'Recette vol (saisie manuelle)' . ($note === 1 && $payload > 0 ? ' (fret perdu)' : ''));
                     }
                     if (function_exists('deduireUsure')) deduireUsure($immat, $note, $logFile);
 

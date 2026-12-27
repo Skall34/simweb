@@ -103,6 +103,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtDepenses->execute(['vol_id' => $volId]);
             $depenses = $stmtDepenses->fetchAll(PDO::FETCH_ASSOC);
 
+            // Crash enregistré depuis le 27/12/2026 : son fret n'a jamais été livré (mention écrite à l'import)
+            $fretPerdu = false;
+            foreach ($recettes as $recette) {
+                if (strpos((string)$recette['commentaire'], '(fret perdu)') !== false) $fretPerdu = true;
+            }
+
             $usureParNote = [10 => 2, 9 => 3, 8 => 4, 7 => 5, 6 => 6, 5 => 7, 4 => 8, 3 => 9, 2 => 10, 1 => 100];
             $usureCredit = $usureParNote[(int)$vol['note_du_vol']] ?? 0;
 
@@ -117,7 +123,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $pdo->prepare('DELETE FROM TRACE_GPS WHERE id = :vol_id')->execute(['vol_id' => $volId]);
                     $pdo->prepare('UPDATE AEROPORTS SET fret = fret + :payload WHERE ident = :airport')->execute(['payload' => $vol['payload'], 'airport' => $vol['depart']]);
-                    $pdo->prepare('UPDATE AEROPORTS SET fret = GREATEST(fret - :payload, 0) WHERE ident = :airport')->execute(['payload' => $vol['payload'], 'airport' => $vol['destination']]);
+                    if (!$fretPerdu) {
+                        $pdo->prepare('UPDATE AEROPORTS SET fret = GREATEST(fret - :payload, 0) WHERE ident = :airport')->execute(['payload' => $vol['payload'], 'airport' => $vol['destination']]);
+                    }
 
                     $commentaire = 'Annulation du vol #' . $volId . ' par ' . $callsign . ' : ' . $motif;
                     $pdo->prepare("INSERT INTO finances_recettes (date, type, montant, reference_id, reference_type, commentaire) SELECT NOW(), 'annulation_vol', -montant, :vol_id, 'annulation_vol', :commentaire FROM finances_recettes WHERE reference_id = :source_vol_id AND reference_type = 'vol'")->execute(['vol_id' => $volId, 'source_vol_id' => $volId, 'commentaire' => $commentaire]);
@@ -271,7 +279,7 @@ include __DIR__ . '/../includes/menu_logged.php';
             <ul class="admin-cancel-flight-operations">
                 <li><?= t('admin_cancel_flight_operation_hide') ?></li>
                 <li><?= t('admin_cancel_flight_operation_gps') ?></li>
-                <li><?= t('admin_cancel_flight_operation_freight', ['payload' => number_format((float)$vol['payload'], 0, ',', ' ')]) ?></li>
+                <li><?= t($fretPerdu ? 'admin_cancel_flight_operation_freight_perdu' : 'admin_cancel_flight_operation_freight', ['payload' => number_format((float)$vol['payload'], 0, ',', ' ')]) ?></li>
                 <li><?= t('admin_cancel_flight_operation_aircraft_revenue', ['amount' => number_format((float)$vol['cout_vol'], 2, ',', ' ')]) ?></li>
                 <li><?= t('admin_cancel_flight_operation_wear', ['points' => $usureCredit]) ?></li>
                 <li><?= t('admin_cancel_flight_operation_grade') ?></li>

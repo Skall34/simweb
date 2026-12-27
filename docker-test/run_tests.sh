@@ -3185,5 +3185,78 @@ sq "INSERT INTO CARNET_DE_VOL_GENERAL (date_vol,pilote_id,appareil_id,depart,des
 not_in "FG5 Carnet de vol : vol sans commentaire ni mission, aucune alerte PHP" 'Deprecated' "$(curl -s -b "$CJ51" "$BASE/pages/tableau_vols.php?lang=fr")"
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE heure_depart='23:58' AND heure_arrivee='23:59'"; rm -f "$CJ51"
 
+echo "== 52. Vol crashé : le fret est perdu (import, saisie manuelle, annulation) ; phrases du Trésorier (27/12/2026) =="
+sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST01') AND fuel_depart BETWEEN 5200 AND 5299"
+sq "UPDATE PILOTES SET password='$HASH', actif=1 WHERE callsign='TEST01'; DELETE FROM rate_limits WHERE action='login'"
+sq "DROP TABLE IF EXISTS _fret52; CREATE TABLE _fret52 AS SELECT ident, fret FROM AEROPORTS WHERE ident IN ('$DEP1','$ARR1')"
+raz52(){ sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, compteur_immo=0, en_vol=0 WHERE immat='F-TEST1'; UPDATE AEROPORTS SET fret=1000000 WHERE ident='$DEP1'; UPDATE AEROPORTS SET fret=500000 WHERE ident='$ARR1'"; }
+fr52(){ sq "SELECT CONCAT((SELECT fret FROM AEROPORTS WHERE ident='$DEP1'),' ',(SELECT fret FROM AEROPORTS WHERE ident='$ARR1'))"; }
+# imp52 <carburant départ> <charge> <note>
+imp52(){ curl -s -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
+    --data "departure_fuel=$1" --data "arrival_fuel=300" --data "departure_time=10:00" --data "arrival_time=11:00" --data "payload=$2" --data "note_du_vol=$3" --data "mission=Vol%20Libre" --data "session_token=token-test-123"; }
+vid52(){ sq "SELECT id FROM CARNET_DE_VOL_GENERAL WHERE fuel_depart=$1 AND annule=0 ORDER BY id DESC LIMIT 1"; }
+rec52(){ sq "SELECT commentaire FROM finances_recettes WHERE reference_type='vol' AND reference_id=$(vid52 $1) ORDER BY id DESC LIMIT 1"; }
+raz52
+check_in "FC1 crash envoyé par SimAddon : vol accepté" '"status":"success"' "$(imp52 5201 100 1)"
+check_eq "FC1b fret retiré du départ, pas livré à l'arrivée" "999900 500000" "$(fr52)"
+check_in "FC1c recette du vol : fret perdu indiqué" "(fret perdu)" "$(rec52 5201)"
+V52C=$(vid52 5201)
+raz52
+check_in "FC2 vol normal (note 2) : accepté" '"status":"success"' "$(imp52 5202 200 2)"
+check_eq "FC2b fret livré comme avant" "999800 500200" "$(fr52)"
+not_in "FC2c pas de mention de fret perdu" "fret perdu" "$(rec52 5202)"
+V52N=$(vid52 5202)
+raz52
+CJ52=$(mktemp); curl -s -c "$CJ52" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=TEST01" --data-urlencode "password=testpw"
+D52=$(date -d '-1 day' +%Y-%m-%d)
+r=$(curl -s -b "$CJ52" -X POST "$BASE/pages/saisie_manuelle.php?lang=fr" --data-urlencode "callsign=TEST01" --data-urlencode "immatriculation=F-TEST1" \
+    --data-urlencode "departure_icao=$DEP1" --data-urlencode "arrival_icao=$ARR1" --data-urlencode "departure_fuel=5203" --data-urlencode "arrival_fuel=300" \
+    --data-urlencode "departure_datetime=${D52}T12:00" --data-urlencode "arrival_datetime=${D52}T13:00" --data-urlencode "payload=300" --data-urlencode "note_du_vol=1" --data-urlencode "mission=Vol Libre")
+check_in "FC3 crash en saisie manuelle : vol ajouté" "Vol ajouté avec succès" "$r"
+check_eq "FC3b fret retiré du départ, pas livré" "999700 500000" "$(fr52)"
+check_in "FC3c recette du vol : fret perdu indiqué" "(fret perdu)" "$(rec52 5203)"
+# Crash d'avant la règle (fret livré, recette sans la mention) : l'annulation continue de le retirer de l'arrivée
+raz52; imp52 5204 400 1 >/dev/null; V52A=$(vid52 5204)
+sq "UPDATE finances_recettes SET commentaire=REPLACE(commentaire,' (fret perdu)','') WHERE reference_type='vol' AND reference_id=$V52A"
+sq "UPDATE PILOTES SET admin=1 WHERE callsign='SKY0707'"
+sq "INSERT INTO PILOTES (callsign,grade_id,password,prenom,nom,email,admin,actif) SELECT 'SKY0707',1,'$HASH','Super','Admin','sup@example.invalid',1,1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM PILOTES WHERE callsign='SKY0707')"
+sq "UPDATE PILOTES SET password='$HASH', actif=1, admin=1 WHERE callsign='SKY0707'; DELETE FROM rate_limits WHERE action='login'"
+CK52=$(mktemp); curl -s -c "$CK52" -o /dev/null -X POST "$BASE/login.php" --data-urlencode "callsign=SKY0707" --data-urlencode "password=testpw"
+AN52="$BASE/admin/admin_annulation_vol.php"
+sim52(){ curl -s -b "$CK52" -c "$CK52" -X POST "$AN52?lang=${2:-fr}" --data "vol_id=$1" --data "motif=test52" --data "action=simulate"; }
+TOK52=$(sim52 "$V52C" | grep -o 'name="csrf_token" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//;s/"//')
+can52(){ curl -s -b "$CK52" -o /dev/null -X POST "$AN52?lang=fr" --data "vol_id=$1" --data "motif=test52" --data "action=cancel" --data "confirm_cancel=1" --data "csrf_token=$TOK52"; }
+check_in "FC4 récapitulatif d'un crash : fret perdu, rien retiré de la destination" "rien n'est retiré de la destination" "$(sim52 "$V52C" | sed "s/&#039;/'/g")"
+check_in "FC4b en anglais" "nothing is removed from the destination" "$(sim52 "$V52C" en)"
+check_in "FC4c en espagnol" "no se retira nada del destino" "$(sim52 "$V52C" es)"
+check_in "FC4d vol normal : texte habituel" "les retirer de la destination" "$(sim52 "$V52N")"
+check_in "FC4e crash d'avant la règle : texte habituel" "les retirer de la destination" "$(sim52 "$V52A")"
+raz52; can52 "$V52C"
+check_eq "FC5 annulation d'un crash : fret rendu au départ, arrivée inchangée" "1000100 500000" "$(fr52)"
+raz52; can52 "$V52N"
+check_eq "FC6 annulation d'un vol normal : comme avant" "1000200 499800" "$(fr52)"
+raz52; can52 "$V52A"
+check_eq "FC7 annulation d'un crash d'avant la règle : retiré de l'arrivée" "1000400 499600" "$(fr52)"
+# La mention écrite par la saisie manuelle est elle aussi reconnue à l'annulation (testeur, 27/12/2026)
+V52M=$(vid52 5203); raz52; can52 "$V52M"
+check_eq "FC8 annulation d'un crash saisi à la main : fret rendu au départ, arrivée inchangée" "1000300 500000" "$(fr52)"
+raz52
+check_in "FC9 crash à vide (charge 0) : accepté" '"status":"success"' "$(imp52 5205 0 1)"
+not_in "FC9b pas de mention de fret perdu" "fret perdu" "$(rec52 5205)"
+V52Z=$(vid52 5205); can52 "$V52Z"
+check_eq "FC9c annulation d'un crash à vide : aucun fret bougé" "1000000 500000" "$(fr52)"
+# Trésorier : 8 phrases par humeur dans les trois langues, une différente à chaque ouverture
+QK=$(MSYS_NO_PATHCONV=1 docker exec simweb-web-test php -r '$ko=[]; foreach(["fr","en","es"] as $l){ $t=include "/var/www/html/lang/$l.php"; foreach(["happy","ok","neutral","worried","panic"] as $m){ $v=[]; for($i=1;$i<=8;$i++){ $k="tresorier_quote_$m".($i>1?"_$i":""); if(empty($t[$k])) $ko[]="$l:$k"; else $v[]=$t[$k]; } if(count(array_unique($v))!==count($v)) $ko[]="$l:$m doublon"; } } echo $ko ? implode(" ",array_slice($ko,0,4)) : "ok";' 2>&1)
+check_eq "TQ1 8 phrases différentes par humeur en FR, EN, ES" "ok" "$QK"
+q52(){ curl -s -b "$CJ52" -c "$CJ52" "$BASE/pages/tresorier.php?lang=${1:-fr}" | tr -d '\r' | grep -A1 'class="tresorier-quote"' | tail -1 | sed 's/^ *//'; }
+prec=""; rep=0; vues=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do q=$(q52); [ "$q" = "$prec" ] && rep=$((rep+1)); prec="$q"; vues="$vues$q"$'\n'; done
+check_eq "TQ2 jamais deux fois de suite la même phrase (12 ouvertures)" "0" "$rep"
+n=$(printf '%s' "$vues" | sort -u | grep -c .); if [ "$n" -ge 3 ]; then ok "TQ3 les phrases tournent ($n différentes)"; else ko "TQ3 les phrases tournent | $n différente(s)"; fi
+not_in "TQ4 aucune clé affichée à la place d'une phrase" "tresorier_quote" "$vues"
+rm -f "$CJ52" "$CK52"
+raz52
+sq "UPDATE AEROPORTS a JOIN _fret52 b ON b.ident=a.ident SET a.fret=b.fret; DROP TABLE _fret52"
+
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]
