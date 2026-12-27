@@ -3188,12 +3188,14 @@ sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE heure_depart='23:58' AND heure_arriv
 echo "== 52. Vol crashé : le fret est perdu (import, saisie manuelle, annulation) ; phrases du Trésorier (27/12/2026) =="
 sq "DELETE FROM CARNET_DE_VOL_GENERAL WHERE pilote_id=(SELECT id FROM PILOTES WHERE callsign='TEST01') AND fuel_depart BETWEEN 5200 AND 5299"
 sq "UPDATE PILOTES SET password='$HASH', actif=1 WHERE callsign='TEST01'; DELETE FROM rate_limits WHERE action='login'"
+# jeton propre à la section : celui du seed (token-test-123) ne survit pas à la batterie complète
+sq "DELETE FROM simaddon_tokens WHERE token='token-52'; INSERT INTO simaddon_tokens (user_id, token, expires_at) SELECT id,'token-52',NULL FROM PILOTES WHERE callsign='TEST01'"
 sq "DROP TABLE IF EXISTS _fret52; CREATE TABLE _fret52 AS SELECT ident, fret FROM AEROPORTS WHERE ident IN ('$DEP1','$ARR1')"
 raz52(){ sq "UPDATE FLOTTE SET status=0, controle_a_faire=0, etat=100, compteur_immo=0, en_vol=0 WHERE immat='F-TEST1'; UPDATE AEROPORTS SET fret=1000000 WHERE ident='$DEP1'; UPDATE AEROPORTS SET fret=500000 WHERE ident='$ARR1'"; }
 fr52(){ sq "SELECT CONCAT((SELECT fret FROM AEROPORTS WHERE ident='$DEP1'),' ',(SELECT fret FROM AEROPORTS WHERE ident='$ARR1'))"; }
 # imp52 <carburant départ> <charge> <note>
 imp52(){ curl -s -X POST "$BASE/api/api_import_vol_direct.php" --data "callsign=TEST01" --data "immatriculation=F-TEST1" --data "departure_icao=$DEP1" --data "arrival_icao=$ARR1" \
-    --data "departure_fuel=$1" --data "arrival_fuel=300" --data "departure_time=10:00" --data "arrival_time=11:00" --data "payload=$2" --data "note_du_vol=$3" --data "mission=Vol%20Libre" --data "session_token=token-test-123"; }
+    --data "departure_fuel=$1" --data "arrival_fuel=300" --data "departure_time=10:00" --data "arrival_time=11:00" --data "payload=$2" --data "note_du_vol=$3" --data "mission=Vol%20Libre" --data "session_token=token-52"; }
 vid52(){ sq "SELECT id FROM CARNET_DE_VOL_GENERAL WHERE fuel_depart=$1 AND annule=0 ORDER BY id DESC LIMIT 1"; }
 rec52(){ sq "SELECT commentaire FROM finances_recettes WHERE reference_type='vol' AND reference_id=$(vid52 $1) ORDER BY id DESC LIMIT 1"; }
 raz52
@@ -3257,6 +3259,7 @@ not_in "TQ4 aucune clé affichée à la place d'une phrase" "tresorier_quote" "$
 rm -f "$CJ52" "$CK52"
 raz52
 sq "UPDATE AEROPORTS a JOIN _fret52 b ON b.ident=a.ident SET a.fret=b.fret; DROP TABLE _fret52"
+sq "DELETE FROM simaddon_tokens WHERE token='token-52'"
 
 echo "== Résultat: $PASS OK, $FAIL KO =="
 [ "$FAIL" -eq 0 ]
